@@ -914,3 +914,79 @@ func TestStagingMonitor_ConvertedEbookAutoFixesSelectedEPUBMetadata(t *testing.T
 		t.Fatalf("converted EPUB authors = %v, want [Frank Herbert]", got.Authors)
 	}
 }
+
+func TestStagingMonitor_TorrentHardlinksAndUsenetMoves(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := setupTestDB(t)
+	libraryRoot := t.TempDir()
+	completedRoot := t.TempDir()
+
+	torrentDir := filepath.Join(completedRoot, "Torrent Author - Torrent Book (2024)")
+	usenetDir := filepath.Join(completedRoot, "Usenet Author - Usenet Book (2024)")
+	for _, d := range []string{torrentDir, usenetDir} {
+		if err := os.MkdirAll(d, 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	torrentSrc := filepath.Join(torrentDir, "Torrent Book.m4b")
+	usenetSrc := filepath.Join(usenetDir, "Usenet Book.m4b")
+	if err := os.WriteFile(torrentSrc, []byte("torrent audio"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(usenetSrc, []byte("usenet audio"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO download_queue (id, download_client_task_id, title, protocol, status, staging_path) VALUES
+		('dq-torrent', 'task-t', 'Torrent Author - Torrent Book (2024)', 'torrent', 'downloading', ?),
+		('dq-usenet', 'task-u', 'Usenet Author - Usenet Book (2024)', 'usenet', 'downloading', ?);
+	`, torrentDir, usenetDir); err != nil {
+		t.Fatal(err)
+	}
+
+	sm := downloaders.NewStagingMonitor(downloaders.StagingConfig{
+		DB:            db,
+		Catalog:       catalog.New(db),
+		LibraryRoot:   libraryRoot,
+		CompletedRoot: completedRoot,
+	})
+	if err := sm.PollOnce(ctx); err != nil {
+		t.Fatalf("PollOnce: %v", err)
+	}
+
+	var torrentDst, usenetDst string
+	if err := db.QueryRowContext(ctx, `SELECT m.file_path FROM media_assets m JOIN download_queue q ON q.edition_id=m.edition_id WHERE q.id='dq-torrent'`).Scan(&torrentDst); err != nil {
+		t.Fatalf("query torrent asset: %v", err)
+	}
+	if err := db.QueryRowContext(ctx, `SELECT m.file_path FROM media_assets m JOIN download_queue q ON q.edition_id=m.edition_id WHERE q.id='dq-usenet'`).Scan(&usenetDst); err != nil {
+		t.Fatalf("query usenet asset: %v", err)
+	}
+
+	// Torrent source must remain intact and be hardlinked to destination.
+	tSrcInfo, err := os.Stat(torrentSrc)
+	if err != nil {
+		t.Fatalf("torrent source should remain for seeding: %v", err)
+	}
+	tDstInfo, err := os.Stat(torrentDst)
+	if err != nil {
+		t.Fatalf("torrent destination missing: %v", err)
+	}
+	if !os.SameFile(tSrcInfo, tDstInfo) {
+		t.Fatalf("expected torrent file to be hardlinked (same inode)")
+	}
+
+	// Usenet source should be moved (removed from completed dir).
+	if _, err := os.Stat(usenetSrc); !os.IsNotExist(err) {
+		t.Fatalf("expected usenet source to be moved, stat err=%v", err)
+	}
+	if _, err := os.Stat(usenetDst); err != nil {
+		t.Fatalf("usenet destination missing: %v", err)
+	}
+
+	// Re-polling must be idempotent even though torrent source still sits in completedRoot.
+	if err := sm.PollOnce(ctx); err != nil {
+		t.Fatalf("second PollOnce: %v", err)
+	}
+}

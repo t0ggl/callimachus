@@ -37,6 +37,7 @@ var (
 // BookDetails contains the domain metadata required for canonical organization.
 type BookDetails struct {
 	noReplace         bool
+	PreserveSource    bool                        `json:"-"`
 	Narrators         []string                    `json:"narrators,omitempty"`
 	BookID            string                      `json:"book_id,omitempty"`
 	Title             string                      `json:"title"`
@@ -171,8 +172,10 @@ func OrganizeBook(libraryRoot string, book BookDetails, mediaSrcPath string, cov
 		}
 		if rewritten {
 			publishSrcPath = stagedEPUB
-			srcAbs, absErr := filepath.Abs(mediaSrcPath)
-			removeOriginalSrc = absErr != nil || filepath.Clean(srcAbs) != filepath.Clean(mediaPath)
+			if !book.PreserveSource {
+				srcAbs, absErr := filepath.Abs(mediaSrcPath)
+				removeOriginalSrc = absErr != nil || filepath.Clean(srcAbs) != filepath.Clean(mediaPath)
+			}
 		}
 	}
 
@@ -241,7 +244,11 @@ func OrganizeBook(libraryRoot string, book BookDetails, mediaSrcPath string, cov
 		return nil, err
 	}
 	if !book.noReplace {
-		if err := AtomicMove(publishSrcPath, mediaPath); err != nil {
+		if book.PreserveSource && publishSrcPath == mediaSrcPath {
+			if err := AtomicHardlinkOrCopy(publishSrcPath, mediaPath); err != nil {
+				return nil, fmt.Errorf("hardlink or copy media file: %w", err)
+			}
+		} else if err := AtomicMove(publishSrcPath, mediaPath); err != nil {
 			return nil, fmt.Errorf("atomic move media file: %w", err)
 		}
 	}
@@ -468,7 +475,89 @@ func AtomicMove(src, dst string) error {
 	return fmt.Errorf("atomic rename failed: %w", err)
 }
 
+var linkFile = os.Link
+
+// AtomicHardlinkOrCopy links src to dst without removing src, falling back to an atomic copy
+// when hardlinking fails (e.g. across filesystems or on unsupported filesystems).
+// Hard failure occurs if any symlinks are detected.
+func AtomicHardlinkOrCopy(src, dst string) error {
+	src = filepath.Clean(src)
+	dst = filepath.Clean(dst)
+
+	if src == dst {
+		return nil
+	}
+
+	if err := checkPathNoSymlinks(src); err != nil {
+		return err
+	}
+	if err := checkPathNoSymlinks(dst); err != nil {
+		return err
+	}
+
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return fmt.Errorf("stat source: %w", err)
+	}
+	if srcInfo.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("%w: source %s is a symlink", ErrSymlinkForbidden, src)
+	}
+
+	dstExists := false
+	if dstInfo, err := os.Lstat(dst); err == nil {
+		if dstInfo.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("%w: destination %s is a symlink", ErrSymlinkForbidden, dst)
+		}
+		if os.SameFile(srcInfo, dstInfo) {
+			return nil
+		}
+		dstExists = true
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat destination: %w", err)
+	}
+
+	dstDir := filepath.Dir(dst)
+	if err := os.MkdirAll(dstDir, 0755); err != nil {
+		return fmt.Errorf("create destination directory: %w", err)
+	}
+
+	if !dstExists {
+		err = linkFile(src, dst)
+		if err == nil {
+			return nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return copyFileAtomic(src, dst)
+		}
+	}
+
+	if tmpDir, err := os.MkdirTemp(dstDir, ".callimachus-link-*"); err == nil {
+		defer os.RemoveAll(tmpDir)
+		tmpLink := filepath.Join(tmpDir, "link")
+		if linkErr := linkFile(src, tmpLink); linkErr == nil {
+			if err := os.Rename(tmpLink, dst); err != nil {
+				return fmt.Errorf("atomic replace dst with hardlink: %w", err)
+			}
+			return nil
+		}
+	}
+
+	return copyFileAtomic(src, dst)
+}
+
 func copyAndAtomicReplace(src, dst string) error {
+	if err := copyFileAtomic(src, dst); err != nil {
+		return err
+	}
+
+	if err := os.Remove(src); err != nil {
+		return fmt.Errorf("remove source after atomic copy: %w", err)
+	}
+
+	return nil
+}
+
+func copyFileAtomic(src, dst string) error {
 	dstDir := filepath.Dir(dst)
 	if err := os.MkdirAll(dstDir, 0755); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)
@@ -509,10 +598,6 @@ func copyAndAtomicReplace(src, dst string) error {
 		return fmt.Errorf("atomic replace dst: %w", err)
 	}
 	cleanup = false
-
-	if err := os.Remove(src); err != nil {
-		return fmt.Errorf("remove source after atomic copy: %w", err)
-	}
 
 	return nil
 }
