@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/t0ggl/callimachus/pkg/notify"
@@ -129,50 +130,54 @@ func TestCalibreWeb_APIKeyAuthAndCustomEndpoint(t *testing.T) {
 func TestCalibreWeb_DebounceCollapsesRapidSuccessiveCalls(t *testing.T) {
 	t.Parallel()
 
-	baseURL := "http://calibre.internal:8083"
-	mt := testutil.NewMockTransportForTest(t)
-	var requestCount atomic.Int32
+	synctest.Test(t, func(t *testing.T) {
+		baseURL := "http://calibre.internal:8083"
+		mt := testutil.NewMockTransportForTest(t)
+		var requestCount atomic.Int32
 
-	mt.RegisterHandler(baseURL+"/reconnect", func(req *http.Request) (*http.Response, error) {
-		requestCount.Add(1)
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Body:       http.NoBody,
-			Header:     make(http.Header),
-			Request:    req,
-		}, nil
-	})
+		mt.RegisterHandler(baseURL+"/reconnect", func(req *http.Request) (*http.Response, error) {
+			requestCount.Add(1)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       http.NoBody,
+				Header:     make(http.Header),
+				Request:    req,
+			}, nil
+		})
 
-	debounceWindow := 40 * time.Millisecond
-	notifier := notify.NewCalibreWebNotifier(notify.CalibreWebConfig{
-		BaseURL:          baseURL,
-		DebounceDuration: debounceWindow,
-		HTTPClient:       mt.Client(),
-	})
-	defer notifier.Close()
+		debounceWindow := 40 * time.Millisecond
+		notifier := notify.NewCalibreWebNotifier(notify.CalibreWebConfig{
+			BaseURL:          baseURL,
+			DebounceDuration: debounceWindow,
+			HTTPClient:       mt.Client(),
+		})
+		defer notifier.Close()
 
-	ctx := context.Background()
+		ctx := context.Background()
 
-	// 5 rapid import events
-	for i := 0; i < 5; i++ {
-		if err := notifier.NotifyImport(ctx, dummyEBookImportEvent(t)); err != nil {
-			t.Fatalf("call %d failed: %v", i, err)
+		// 5 rapid import events
+		for i := 0; i < 5; i++ {
+			if err := notifier.NotifyImport(ctx, dummyEBookImportEvent(t)); err != nil {
+				t.Fatalf("call %d failed: %v", i, err)
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		synctest.Wait()
 
-	// Should not have triggered yet
-	if count := requestCount.Load(); count != 0 {
-		t.Fatalf("expected 0 requests before debounce expiration, got %d", count)
-	}
+		// Should not have triggered yet
+		if count := requestCount.Load(); count != 0 {
+			t.Fatalf("expected 0 requests before debounce expiration, got %d", count)
+		}
 
-	// Wait past debounce window
-	time.Sleep(debounceWindow + 40*time.Millisecond)
+		// Advance fake clock past debounce window
+		time.Sleep(debounceWindow)
+		synctest.Wait()
 
-	// Exactly 1 request collapsed
-	if count := requestCount.Load(); count != 1 {
-		t.Fatalf("expected exactly 1 request after debounce window, got %d", count)
-	}
+		// Exactly 1 request collapsed
+		if count := requestCount.Load(); count != 1 {
+			t.Fatalf("expected exactly 1 request after debounce window, got %d", count)
+		}
+	})
 }
 
 func TestCalibreWeb_ServerErrorHandling(t *testing.T) {
