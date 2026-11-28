@@ -1,6 +1,7 @@
 package converter
 
 import (
+	"archive/zip"
 	"context"
 	"database/sql"
 	"errors"
@@ -38,6 +39,14 @@ const DefaultMaxAttempts = 3
 
 // ErrJobNotFound indicates the requested conversion job does not exist.
 var ErrJobNotFound = errors.New("conversion job not found")
+
+// ErrInvalidInput marks input that must be changed before processing can succeed.
+var ErrInvalidInput = errors.New("invalid input")
+
+// IsPermanentFailure identifies known input failures. Other errors may be transient.
+func IsPermanentFailure(err error) bool {
+	return errors.Is(err, ErrInvalidInput) || errors.Is(err, ErrMissingMP3Playlist) || errors.Is(err, zip.ErrFormat)
+}
 
 // Queue provides SQLite-backed FIFO queue management for audio converting jobs.
 type Queue struct {
@@ -205,7 +214,7 @@ func (q *Queue) CompleteJob(ctx context.Context, jobID string) error {
 }
 
 // FailJob handles job execution failure. It increments attempts, marks as 'failed' if
-// attempts >= max_attempts, or resets back to 'pending' with cleared worker lease if retryable.
+// the error is permanent or attempts are exhausted, and otherwise requeues the job.
 func (q *Queue) FailJob(ctx context.Context, jobID string, jobErr error) error {
 	if strings.TrimSpace(jobID) == "" {
 		return errors.New("jobID cannot be empty")
@@ -234,7 +243,7 @@ func (q *Queue) FailJob(ctx context.Context, jobID string, jobErr error) error {
 	}
 
 	now := time.Now().UTC()
-	if newAttempts >= maxAttempts {
+	if IsPermanentFailure(jobErr) || newAttempts >= maxAttempts {
 		// Permanently failed
 		_, err = tx.ExecContext(ctx, `
 			UPDATE conversion_queue
@@ -252,11 +261,13 @@ func (q *Queue) FailJob(ctx context.Context, jobID string, jobErr error) error {
 			SET status = ?,
 			    worker_id = NULL,
 			    started_at = NULL,
+			    current_stage = ?,
+			    progress_percent = 0,
 			    attempts = ?,
 			    error_message = ?,
 			    updated_at = ?
 			WHERE id = ? AND status != 'cancelled';
-		`, StatusPending, newAttempts, errMsg, now, jobID)
+		`, StatusPending, StageQueued, newAttempts, errMsg, now, jobID)
 	}
 
 	if err != nil {

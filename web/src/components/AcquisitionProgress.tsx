@@ -108,7 +108,10 @@ export function AcquisitionProgress({
     }
   };
 
-  const current = stages.findIndex(step => step.id === item.stage);
+  const downloadQueued = item.stage === 'download-queued';
+  const current = stages.findIndex(step => step.id === (downloadQueued ? 'downloading' : item.stage));
+  const queuedStepLabel = downloadQueued ? 'Download queued' :
+    item.stage === 'importing' ? item.conversionId ? 'Conversion queued' : 'Import queued' : undefined;
 
   return (
     <section aria-label="Acquisition progress" className="space-y-4 border-t border-zinc-800 pt-5">
@@ -157,12 +160,14 @@ export function AcquisitionProgress({
               <span className={`size-2.5 shrink-0 rounded-full border ${isFailedCurrent ? 'border-red-400 bg-red-400' : index === current ? 'border-blue-400 bg-blue-400' : index < current ? 'border-emerald-400 bg-emerald-400' : 'border-zinc-500'}`} />
               {index < stages.length - 1 && <span className={`h-0.5 flex-1 rounded-full ${index < current ? 'bg-emerald-400' : 'bg-zinc-700'}`} />}
             </span>
-            <span>{step.label}</span>
+            <span>{index === current && item.phase === 'Queued' && queuedStepLabel ? queuedStepLabel : step.label}</span>
           </li>;
         })}
       </ol>
-      {item.progress !== undefined && <p className="text-xs tabular-nums text-zinc-300">
-        {item.detail ? `${item.detail} · ` : ''}{item.progress.toFixed(1)}% overall
+      {(item.detail || item.progress !== undefined) && <p className="text-xs tabular-nums text-zinc-300">
+        {[item.detail, item.progress !== undefined
+          ? `${item.progress.toFixed(1)}% ${item.conversionId && item.phase !== 'Completed' ? 'conversion progress' : 'overall'}`
+          : undefined].filter(Boolean).join(' · ')}
       </p>}
       {item.error && <p role="alert" className="text-xs text-red-300">{item.error}</p>}
       {requestId && <div id={logId} hidden={!showLog} className="rounded-lg border border-zinc-800 bg-zinc-950/60 p-3.5 text-xs text-zinc-300">

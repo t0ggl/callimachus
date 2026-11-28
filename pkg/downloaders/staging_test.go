@@ -612,6 +612,13 @@ func TestStagingMonitor_SingleMP3WithoutPlaylistFails(t *testing.T) {
 			if !strings.Contains(eventMsg, "playlist") {
 				t.Fatalf("search log event = %q, want playlist error detail", eventMsg)
 			}
+			if err := sm.PollOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			var attempts int
+			if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM request_events WHERE request_id=1 AND kind='importing'`).Scan(&attempts); err != nil || attempts != 1 {
+				t.Fatalf("staging attempts = %d (err=%v), want one", attempts, err)
+			}
 		})
 	}
 }
@@ -813,8 +820,8 @@ func TestStagingMonitor_AutoFixesSelectedBookEPUBMetadata(t *testing.T) {
 	if err := db.QueryRowContext(ctx, `SELECT status, error_message FROM download_queue WHERE id = 'dq-corrupt'`).Scan(&corruptStatus, &corruptErr); err != nil {
 		t.Fatal(err)
 	}
-	if corruptStatus != "queued" || corruptErr == nil || *corruptErr == "" {
-		t.Fatalf("corrupt download queue = (%q, %v), want retryable queued with error", corruptStatus, corruptErr)
+	if corruptStatus != "failed" || corruptErr == nil || *corruptErr == "" {
+		t.Fatalf("corrupt download queue = (%q, %v), want terminal failure with error", corruptStatus, corruptErr)
 	}
 	afterPriorBytes, err := os.ReadFile(filePath)
 	if err != nil || !bytes.Equal(priorBytes, afterPriorBytes) {

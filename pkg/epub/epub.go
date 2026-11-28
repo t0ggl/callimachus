@@ -78,7 +78,7 @@ func OpenNative(filePath string) (EPUB, error) {
 func OpenNativeReader(source io.ReaderAt, size int64) (*nativeEPUB, error) {
 	zr, err := zip.NewReader(source, size)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrNotAZip, err)
+		return nil, fmt.Errorf("%w: %w", ErrNotAZip, err)
 	}
 	return parseNativeArchive(zr)
 }

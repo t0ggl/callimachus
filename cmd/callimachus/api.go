@@ -116,6 +116,7 @@ type APIDownloadItem struct {
 	EditionID           string  `json:"editionId,omitempty"`
 	RequestID           string  `json:"requestId,omitempty"`
 	ErrorMessage        string  `json:"errorMessage,omitempty"`
+	ImportQueued        bool    `json:"importQueued,omitempty"`
 	ID                  string  `json:"id"`
 	Title               string  `json:"title"`
 	Category            string  `json:"category"`
@@ -638,7 +639,8 @@ func (s *Server) activityResponse(ctx context.Context) (APIActivityResponse, err
 	dqQuery := `
 		SELECT q.id, q.title, q.status, q.progress_percent, q.size_bytes,
         COALESCE(q.edition_id, ''), COALESCE(q.request_id, ''),
-        COALESCE(q.error_message, ''), COALESCE(r.format, e.format, ''), COALESCE(r.book_id,e.book_id,'')
+        COALESCE(q.error_message, ''), COALESCE(r.format, e.format, ''), COALESCE(r.book_id,e.book_id,''),
+        (q.status = 'staged' OR (q.status = 'queued' AND COALESCE(q.staging_path, '') != ''))
         FROM download_queue q LEFT JOIN book_editions e ON e.id=q.edition_id
         LEFT JOIN book_requests r ON q.request_id=r.id
         WHERE q.dismissed=0 AND q.status!='cancelled' AND (r.id IS NULL OR (r.dismissed=0 AND (?='' OR r.user_id=?)))
@@ -656,7 +658,7 @@ func (s *Server) activityResponse(ctx context.Context) (APIActivityResponse, err
 			item.Category = "callimachus-audiobooks"
 			item.ClientType = "Prowlarr"
 			if err := rows.Scan(
-				&item.ID, &item.Title, &item.Status, &item.ProgressPercent, &item.TotalSizeBytes, &item.EditionID, &item.RequestID, &item.ErrorMessage, &format, &item.BookID,
+				&item.ID, &item.Title, &item.Status, &item.ProgressPercent, &item.TotalSizeBytes, &item.EditionID, &item.RequestID, &item.ErrorMessage, &format, &item.BookID, &item.ImportQueued,
 			); err != nil {
 				return resp, err
 			} else {

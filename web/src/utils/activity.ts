@@ -25,7 +25,7 @@ export interface ActivityItem {
   author?: string;
   format?: string;
   phase: string;
-  stage: AcquisitionStage;
+  stage: AcquisitionStage | 'download-queued';
   detail?: string;
   progress?: number;
   eta?: number;
@@ -67,14 +67,23 @@ export function activityItems({ conversionJobs, downloads, logs, requests = [] }
     if (previous?.downloadId || (previous?.request?.status === 'searching' && dl.status === 'error')) continue;
     if (dl.editionId && dl.requestId && !items.has(dl.editionId)) downloadKeys.set(dl.editionId, id);
     const importFailed = dl.status === 'error' && (dl.progressPercent >= 100 || previous?.stage === 'importing');
+    const queued = dl.status === 'queued';
+    const downloading = dl.status === 'downloading';
+    const importing = dl.status === 'importing' || (queued && dl.importQueued);
+    const queueStage = dl.requestId ? 'download-queued' : 'queued';
+    const waitingFor = dl.importQueued
+      ? dl.errorMessage ? 'Waiting to retry import' : 'Waiting for import'
+      : 'Waiting for the download to finish';
     items.set(id, {
       ...previous, id, title: previous?.title || dl.title, bookId: previous?.bookId || dl.bookId,
       format: previous?.format || (dl.category === 'callimachus-ebooks' ? 'eBook' : 'Audiobook'),
       phase: dl.status === 'error' ? 'Failed' : dl.status.charAt(0).toUpperCase() + dl.status.slice(1),
-      stage: dl.status === 'completed' ? 'available' : (dl.status === 'importing' || importFailed) ? 'importing' : dl.status === 'queued' && !dl.requestId ? 'queued' : 'downloading',
-      detail: dl.status === 'importing' ? 'Organizing / Tagging' : importFailed ? 'Import failed' : undefined,
-      progress: dl.status === 'completed' ? 100 : dl.status === 'importing' ? 90 : percent(dl.progressPercent) * 0.5,
-      eta: dl.etaSeconds, speed: dl.downloadSpeedBps > 0 ? `${(dl.downloadSpeedBps / 1048576).toFixed(1)} MB/s` : undefined,
+      stage: dl.status === 'completed' ? 'available' : (importing || importFailed) ? 'importing' : queued ? queueStage : 'downloading',
+      detail: queued ? waitingFor : importing ? 'Organizing / Tagging' : importFailed ? 'Import failed' : undefined,
+      progress: dl.status === 'completed' ? 100 : dl.status === 'importing' ? 90 :
+        downloading || dl.status === 'paused' ? percent(dl.progressPercent) * 0.5 : undefined,
+      eta: downloading ? dl.etaSeconds : undefined,
+      speed: downloading && dl.downloadSpeedBps > 0 ? `${(dl.downloadSpeedBps / 1048576).toFixed(1)} MB/s` : undefined,
       error: dl.errorMessage, downloadId: dl.id,
     });
   }
@@ -85,15 +94,24 @@ export function activityItems({ conversionJobs, downloads, logs, requests = [] }
     const previous = items.get(id);
     if ((previous?.request?.status === 'searching' && !previous.downloadId) || previous?.conversionId || (previous?.downloadId && job.downloadId && previous.downloadId !== job.downloadId)) continue;
     const importing = job.stage === 'moving' || job.stage === 'tagging';
+    const preparing = job.stage === 'preparing';
+    const queued = job.status === 'queued' || (job.status === 'processing' && job.stage === 'queued');
+    const processing = job.status === 'processing' && !queued;
+    const progress = percent(job.progressPercent);
+    const showEstimate = processing && (job.stage === 'converting' || job.stage === 'muxing');
     items.set(id, {
       ...previous, id, title: previous?.request?.title || job.bookTitle || previous?.title || 'Untitled edition',
       author: previous?.author || job.authorName, bookId: previous?.bookId || job.bookId,
       format: previous?.format || job.targetFormat, downloadId: job.downloadId || previous?.downloadId,
       conversionId: job.id, stage: job.status === 'completed' ? 'available' : 'importing',
-      phase: job.status === 'completed' ? 'Completed' : job.status === 'failed' ? 'Failed' : job.status === 'processing' ? importing ? 'Importing' : 'Converting' : job.status === 'queued' ? 'Queued' : 'Paused',
-      detail: job.stage === 'preparing' ? 'Preparing' : importing ? job.stage === 'moving' ? 'Organizing' : 'Tagging' : job.stage === 'converting' ? 'Converting' : job.stage === 'muxing' ? 'Muxing' : undefined,
-      progress: job.status === 'completed' ? 100 : 50 + percent(job.progressPercent) * 0.5,
-      eta: job.etaSeconds, speed: job.bitrateKbps > 0 ? `${job.bitrateKbps} kbps` : undefined,
+      phase: job.status === 'completed' ? 'Completed' : job.status === 'failed' ? 'Failed' :
+        queued ? 'Queued' : processing ? importing ? 'Importing' : preparing ? 'Preparing' : 'Converting' : 'Paused',
+      detail: queued ? job.errorMessage ? 'Waiting to retry conversion' : 'Waiting for a conversion worker' :
+        processing ? job.stage === 'moving' ? 'Organizing' : job.stage === 'tagging' ? 'Tagging' :
+          job.stage === 'muxing' ? 'Muxing' : undefined : undefined,
+      progress: job.status === 'completed' ? 100 : processing && !preparing && progress > 0 ? progress : undefined,
+      eta: showEstimate ? job.etaSeconds : undefined,
+      speed: showEstimate && job.bitrateKbps > 0 ? `${job.bitrateKbps} kbps` : undefined,
       error: job.errorMessage,
     });
   }

@@ -17,6 +17,10 @@ func TestActivityIncludesImportingDownloads(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	if _, err := db.Exec(`INSERT INTO download_queue (id, download_client_task_id, title, protocol, status, staging_path, error_message)
+		VALUES ('import-retry', 'retry', 'Retry', 'torrent', 'queued', '/staging/book', 'temporary I/O failure')`); err != nil {
+		t.Fatal(err)
+	}
 	recorder := httptest.NewRecorder()
 	(&Server{db: db}).handleGetActivity(recorder, httptest.NewRequest("GET", "/api/activity", nil))
 	var response APIActivityResponse
@@ -26,8 +30,11 @@ func TestActivityIncludesImportingDownloads(t *testing.T) {
 	statuses := map[string]bool{}
 	for _, item := range response.Downloads {
 		statuses[item.Status] = true
+		if item.ImportQueued != (item.ID == "import-retry") {
+			t.Errorf("unexpected importQueued for %+v", item)
+		}
 	}
-	if len(response.Downloads) != 5 || !statuses["queued"] || !statuses["downloading"] || !statuses["importing"] || !statuses["completed"] || !statuses["error"] {
+	if len(response.Downloads) != 6 || !statuses["queued"] || !statuses["downloading"] || !statuses["importing"] || !statuses["completed"] || !statuses["error"] {
 		t.Fatalf("unexpected downloads: %+v", response.Downloads)
 	}
 }

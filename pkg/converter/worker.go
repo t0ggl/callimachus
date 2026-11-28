@@ -130,7 +130,10 @@ func (w *Worker) RunOnce(ctx context.Context) (bool, error) {
 	}
 	if err != nil {
 		slog.WarnContext(ctx, "conversion job failed", "job_id", job.ID, "attempt", job.Attempts)
-		failErr := w.queue.FailJob(ctx, job.ID, err)
+		// Persist the interrupted attempt even if the worker's context was cancelled.
+		failureCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		failErr := w.queue.FailJob(failureCtx, job.ID, err)
 		if errors.Is(failErr, ErrJobNotFound) {
 			return true, nil
 		}

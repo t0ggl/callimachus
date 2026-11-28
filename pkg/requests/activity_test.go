@@ -306,7 +306,10 @@ func TestSearchLogIncludesActualErrorsAndRedactsSecrets(t *testing.T) {
 	if err := a.DB.QueryRowContext(ctx, `SELECT COALESCE(error_message, '') FROM download_queue WHERE id='dq-1'`).Scan(&dlErr); err != nil {
 		t.Fatal(err)
 	}
-	for label, val := range map[string]string{"conversion_failed": convEvent, "failed": dlEvent, "download_queue.error_message": dlErr} {
+	if convEvent != "Conversion failed: ffmpeg exited with code 1" {
+		t.Errorf("conversion event = %q", convEvent)
+	}
+	for label, val := range map[string]string{"failed": dlEvent, "download_queue.error_message": dlErr} {
 		if !strings.Contains(val, "ffmpeg exited with code 1") {
 			t.Errorf("%s = %q, want conversion error detail", label, val)
 		}

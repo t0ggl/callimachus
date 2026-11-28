@@ -2,6 +2,7 @@ package converter
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -345,6 +346,42 @@ func TestWorker_FailureHandling(t *testing.T) {
 	}
 }
 
+func TestWorker_InvalidAudioFailsWithoutRetry(t *testing.T) {
+	for _, tc := range []struct {
+		filename string
+		want     error
+	}{
+		{"book.mp3", ErrMissingMP3Playlist},
+		{"book.txt", ErrInvalidInput},
+	} {
+		t.Run(tc.filename, func(t *testing.T) {
+			q, _ := setupTestQueueDB(t)
+			ctx := context.Background()
+			dir := t.TempDir()
+			sourcePath := filepath.Join(dir, tc.filename)
+			if err := os.WriteFile(sourcePath, []byte("book"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			job, err := q.Enqueue(ctx, "synth-ed-1", sourcePath, filepath.Join(dir, "out.m4b"), 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			worker := NewWorker(q, NewMockRunner(), WorkerConfig{WorkerID: "worker", WorkDir: dir})
+			if processed, err := worker.RunOnce(ctx); !processed || !errors.Is(err, tc.want) {
+				t.Fatalf("RunOnce = %v, %v, want processed with %v", processed, err, tc.want)
+			}
+			got, err := q.GetJob(ctx, job.ID)
+			if err != nil || got.Status != StatusFailed || got.Attempts != 1 || got.CompletedAt == nil ||
+				got.ErrorMessage == nil || !strings.Contains(*got.ErrorMessage, tc.want.Error()) {
+				t.Fatalf("expected terminal failure after first attempt, got %+v, %v", got, err)
+			}
+			if processed, err := worker.RunOnce(ctx); processed || err != nil {
+				t.Fatalf("terminal job was eligible for another attempt: %v, %v", processed, err)
+			}
+		})
+	}
+}
+
 // All subprocesses are mocked: M4B tagging may remux, but must never encode.
 func TestWorker_FixedEncodingAndM4BPassthrough(t *testing.T) {
 	for _, ext := range []string{".mp3", ".flac", ".m4b", ".M4B"} {
@@ -618,5 +655,38 @@ func TestWorker_RejectsVideoMP4(t *testing.T) {
 	}
 	if _, err := worker.RunOnce(ctx); err == nil || !strings.Contains(err.Error(), "video stream") {
 		t.Fatalf("expected video stream error, got: %v", err)
+	}
+}
+
+func TestWorkerShutdownRequeuesInterruptedConversion(t *testing.T) {
+	queue, _ := setupTestQueueDB(t)
+	ctx, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stop()
+	dir := t.TempDir()
+	job, err := queue.EnqueueEbook(ctx, "synth-ed-1", filepath.Join(dir, "source.mobi"), dir,
+		catalog.BookDetails{Title: "Book", Author: "Author", Format: "epub"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := cancellableEbookRunner{MockRunner: NewMockRunner(), started: make(chan struct{})}
+	worker := NewWorker(queue, runner, WorkerConfig{WorkerID: "worker", WorkDir: dir})
+	done := make(chan error, 1)
+	go func() {
+		_, err := worker.RunOnce(ctx)
+		done <- err
+	}()
+	select {
+	case <-runner.started:
+		stop()
+	case <-ctx.Done():
+		t.Fatal("conversion did not start")
+	}
+	if err := <-done; !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected interrupted conversion, got %v", err)
+	}
+	got, err := queue.LeaseJob(context.Background(), "next-worker")
+	if err != nil || got == nil || got.ID != job.ID || got.Attempts != 1 ||
+		got.CurrentStage != StageQueued || got.ProgressPercent != 0 {
+		t.Fatalf("interrupted conversion was not reset for next attempt: %+v %v", got, err)
 	}
 }

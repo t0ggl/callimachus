@@ -221,16 +221,14 @@ func (sm *StagingMonitor) PollOnce(ctx context.Context) error {
 		slog.InfoContext(ctx, "staged download processing started", "queue_id", item.ID)
 		if err := sm.dispatchPostProcessing(ctx, item, path, found, requestFormat); err != nil {
 			slog.WarnContext(ctx, "staged download processing failed", "queue_id", item.ID)
-			if errors.Is(err, converter.ErrMissingMP3Playlist) {
-				if _, failErr := sm.db.ExecContext(ctx, `UPDATE download_queue SET status = 'failed', error_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'importing'`, err.Error(), item.ID); failErr != nil {
-					return failErr
-				}
-				continue
+			status := "queued"
+			if converter.IsPermanentFailure(err) {
+				status = "failed"
 			}
-			if _, resetErr := sm.db.ExecContext(ctx, `UPDATE download_queue SET status = 'queued', error_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'importing'`, fmt.Sprintf("post-processing: %v", err), item.ID); resetErr != nil {
-				return resetErr
+			if _, updateErr := sm.db.ExecContext(ctx, `UPDATE download_queue SET status = ?, error_message = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'importing'`, status, err.Error(), item.ID); updateErr != nil {
+				return updateErr
 			}
-			continue // Leave queued so a later pass retries failed ingestion.
+			continue
 		}
 		if _, err := sm.db.ExecContext(ctx, `UPDATE download_queue SET status = 'completed', progress_percent = 100, error_message = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'importing'`, item.ID); err != nil {
 			return err
@@ -416,7 +414,7 @@ func (sm *StagingMonitor) dispatchPostProcessing(ctx context.Context, item datab
 					target = "epub"
 				}
 				if target != "epub" && target != "azw3" {
-					return errors.New("unsupported ebook target format")
+					return fmt.Errorf("%w: unsupported ebook target format %q", converter.ErrInvalidInput, target)
 				}
 				for _, file := range ebookFiles {
 					if strings.EqualFold(filepath.Ext(file), "."+target) {
@@ -524,9 +522,6 @@ func (sm *StagingMonitor) dispatchPostProcessing(ctx context.Context, item datab
 
 		// Case B: Multi-file or non-M4B audiobook -> validate audio files and enqueue conversion/muxing to M4B
 		if _, err := converter.ResolveAudioFiles(stagingPath); err != nil {
-			if errors.Is(err, converter.ErrMissingMP3Playlist) {
-				return err
-			}
 			return fmt.Errorf("resolve audio files: %w", err)
 		}
 
