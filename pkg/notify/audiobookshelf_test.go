@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/t0ggl/callimachus/pkg/notify"
@@ -91,55 +92,59 @@ func TestAudiobookshelf_ScanRequestHeadersAndURL(t *testing.T) {
 func TestAudiobookshelf_DebounceCollapsesRapidSuccessiveCalls(t *testing.T) {
 	t.Parallel()
 
-	libraryID := "synthetic-lib-debounce"
-	baseURL := "http://abs.internal:13378"
-	expectedURL := baseURL + "/api/libraries/" + libraryID + "/scan"
+	synctest.Test(t, func(t *testing.T) {
+		libraryID := "synthetic-lib-debounce"
+		baseURL := "http://abs.internal:13378"
+		expectedURL := baseURL + "/api/libraries/" + libraryID + "/scan"
 
-	mt := testutil.NewMockTransportForTest(t)
-	var requestCount atomic.Int32
+		mt := testutil.NewMockTransportForTest(t)
+		var requestCount atomic.Int32
 
-	mt.RegisterHandler(expectedURL, func(req *http.Request) (*http.Response, error) {
-		requestCount.Add(1)
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Body:       http.NoBody,
-			Header:     make(http.Header),
-			Request:    req,
-		}, nil
-	})
+		mt.RegisterHandler(expectedURL, func(req *http.Request) (*http.Response, error) {
+			requestCount.Add(1)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       http.NoBody,
+				Header:     make(http.Header),
+				Request:    req,
+			}, nil
+		})
 
-	debounceWindow := 40 * time.Millisecond
-	notifier := notify.NewAudiobookshelfNotifier(notify.AudiobookshelfConfig{
-		BaseURL:          baseURL,
-		Token:            "test-token",
-		LibraryID:        libraryID,
-		DebounceDuration: debounceWindow,
-		HTTPClient:       mt.Client(),
-	})
-	defer notifier.Close()
+		debounceWindow := 40 * time.Millisecond
+		notifier := notify.NewAudiobookshelfNotifier(notify.AudiobookshelfConfig{
+			BaseURL:          baseURL,
+			Token:            "test-token",
+			LibraryID:        libraryID,
+			DebounceDuration: debounceWindow,
+			HTTPClient:       mt.Client(),
+		})
+		defer notifier.Close()
 
-	ctx := context.Background()
+		ctx := context.Background()
 
-	// Dispatch 5 rapid calls in quick succession
-	for i := 0; i < 5; i++ {
-		if err := notifier.NotifyImport(ctx, dummyAudioImportEvent(t)); err != nil {
-			t.Fatalf("call %d failed: %v", i, err)
+		// Dispatch 5 rapid calls in quick succession
+		for i := 0; i < 5; i++ {
+			if err := notifier.NotifyImport(ctx, dummyAudioImportEvent(t)); err != nil {
+				t.Fatalf("call %d failed: %v", i, err)
+			}
+			time.Sleep(5 * time.Millisecond)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
+		synctest.Wait()
 
-	// Immediately after calls, debounce window hasn't expired since last call
-	if count := requestCount.Load(); count != 0 {
-		t.Fatalf("expected 0 requests before debounce expiration, got %d", count)
-	}
+		// Immediately after calls, debounce window hasn't expired since last call
+		if count := requestCount.Load(); count != 0 {
+			t.Fatalf("expected 0 requests before debounce expiration, got %d", count)
+		}
 
-	// Wait for debounce window to expire (+ buffer)
-	time.Sleep(debounceWindow + 40*time.Millisecond)
+		// Advance fake clock past debounce window
+		time.Sleep(debounceWindow)
+		synctest.Wait()
 
-	// Exactly 1 scan request should have been dispatched
-	if count := requestCount.Load(); count != 1 {
-		t.Fatalf("expected exactly 1 collapsed scan request after debounce, got %d", count)
-	}
+		// Exactly 1 scan request should have been dispatched
+		if count := requestCount.Load(); count != 1 {
+			t.Fatalf("expected exactly 1 collapsed scan request after debounce, got %d", count)
+		}
+	})
 }
 
 func TestAudiobookshelf_TriggerScanAndFlush(t *testing.T) {
@@ -259,44 +264,47 @@ func TestAudiobookshelf_CloseAndOperations(t *testing.T) {
 func TestAudiobookshelf_ConcurrentAccess(t *testing.T) {
 	t.Parallel()
 
-	libraryID := "synthetic-lib-concurrent"
-	baseURL := "http://abs.internal:13378"
-	expectedURL := baseURL + "/api/libraries/" + libraryID + "/scan"
+	synctest.Test(t, func(t *testing.T) {
+		libraryID := "synthetic-lib-concurrent"
+		baseURL := "http://abs.internal:13378"
+		expectedURL := baseURL + "/api/libraries/" + libraryID + "/scan"
 
-	mt := testutil.NewMockTransportForTest(t)
-	var requestCount atomic.Int32
-	mt.RegisterHandler(expectedURL, func(req *http.Request) (*http.Response, error) {
-		requestCount.Add(1)
-		return &http.Response{
-			StatusCode: http.StatusOK,
-			Body:       http.NoBody,
-			Header:     make(http.Header),
-			Request:    req,
-		}, nil
+		mt := testutil.NewMockTransportForTest(t)
+		var requestCount atomic.Int32
+		mt.RegisterHandler(expectedURL, func(req *http.Request) (*http.Response, error) {
+			requestCount.Add(1)
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       http.NoBody,
+				Header:     make(http.Header),
+				Request:    req,
+			}, nil
+		})
+
+		notifier := notify.NewAudiobookshelfNotifier(notify.AudiobookshelfConfig{
+			BaseURL:          baseURL,
+			LibraryID:        libraryID,
+			DebounceDuration: 20 * time.Millisecond,
+			HTTPClient:       mt.Client(),
+		})
+		defer notifier.Close()
+
+		var wg sync.WaitGroup
+		ctx := context.Background()
+		for i := 0; i < 20; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_ = notifier.NotifyImport(ctx, dummyAudioImportEvent(t))
+			}()
+		}
+		wg.Wait()
+
+		time.Sleep(20 * time.Millisecond)
+		synctest.Wait()
+
+		if count := requestCount.Load(); count != 1 {
+			t.Errorf("expected exactly 1 request from concurrent imports, got %d", count)
+		}
 	})
-
-	notifier := notify.NewAudiobookshelfNotifier(notify.AudiobookshelfConfig{
-		BaseURL:          baseURL,
-		LibraryID:        libraryID,
-		DebounceDuration: 20 * time.Millisecond,
-		HTTPClient:       mt.Client(),
-	})
-	defer notifier.Close()
-
-	var wg sync.WaitGroup
-	ctx := context.Background()
-	for i := 0; i < 20; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			_ = notifier.NotifyImport(ctx, dummyAudioImportEvent(t))
-		}()
-	}
-	wg.Wait()
-
-	time.Sleep(60 * time.Millisecond)
-
-	if count := requestCount.Load(); count != 1 {
-		t.Errorf("expected exactly 1 request from concurrent imports, got %d", count)
-	}
 }

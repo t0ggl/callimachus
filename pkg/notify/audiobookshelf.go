@@ -30,9 +30,10 @@ type AudiobookshelfNotifier struct {
 	debounceDuration time.Duration
 	httpClient       *http.Client
 
-	mu     sync.Mutex
-	timer  *time.Timer
-	closed bool
+	mu       sync.Mutex
+	timer    *time.Timer
+	timerGen uint64
+	closed   bool
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -91,14 +92,18 @@ func (a *AudiobookshelfNotifier) NotifyImport(ctx context.Context, event ImportE
 	if a.timer != nil {
 		a.timer.Stop()
 	}
+	a.timerGen++
+	gen := a.timerGen
 
-	a.timer = time.AfterFunc(a.debounceDuration, a.onDebounceTimer)
+	a.timer = time.AfterFunc(a.debounceDuration, func() {
+		a.onDebounceTimer(gen)
+	})
 	return nil
 }
 
-func (a *AudiobookshelfNotifier) onDebounceTimer() {
+func (a *AudiobookshelfNotifier) onDebounceTimer(gen uint64) {
 	a.mu.Lock()
-	if a.closed {
+	if a.closed || a.timerGen != gen {
 		a.mu.Unlock()
 		return
 	}
@@ -135,6 +140,7 @@ func (a *AudiobookshelfNotifier) Flush(ctx context.Context) error {
 	if hasPending {
 		a.timer.Stop()
 		a.timer = nil
+		a.timerGen++
 	}
 	a.mu.Unlock()
 

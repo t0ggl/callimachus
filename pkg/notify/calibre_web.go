@@ -36,9 +36,10 @@ type CalibreWebNotifier struct {
 	debounceDuration time.Duration
 	httpClient       *http.Client
 
-	mu     sync.Mutex
-	timer  *time.Timer
-	closed bool
+	mu       sync.Mutex
+	timer    *time.Timer
+	timerGen uint64
+	closed   bool
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -113,14 +114,18 @@ func (c *CalibreWebNotifier) NotifyImport(ctx context.Context, event ImportEvent
 	if c.timer != nil {
 		c.timer.Stop()
 	}
+	c.timerGen++
+	gen := c.timerGen
 
-	c.timer = time.AfterFunc(c.debounceDuration, c.onDebounceTimer)
+	c.timer = time.AfterFunc(c.debounceDuration, func() {
+		c.onDebounceTimer(gen)
+	})
 	return nil
 }
 
-func (c *CalibreWebNotifier) onDebounceTimer() {
+func (c *CalibreWebNotifier) onDebounceTimer(gen uint64) {
 	c.mu.Lock()
-	if c.closed {
+	if c.closed || c.timerGen != gen {
 		c.mu.Unlock()
 		return
 	}
@@ -157,6 +162,7 @@ func (c *CalibreWebNotifier) Flush(ctx context.Context) error {
 	if hasPending {
 		c.timer.Stop()
 		c.timer = nil
+		c.timerGen++
 	}
 	c.mu.Unlock()
 
