@@ -157,8 +157,13 @@ func ParseM3U(playlistPath string) ([]string, error) {
 			filePath = filepath.Join(baseDir, filePath)
 		}
 
-		if _, err := os.Stat(filePath); err == nil {
+		if info, err := os.Stat(filePath); err == nil {
+			if !info.Mode().IsRegular() || !IsAudioFile(filePath) {
+				continue
+			}
 			audioFiles = append(audioFiles, filepath.Clean(filePath))
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("stat playlist entry %s: %w", filePath, err)
 		}
 	}
 
@@ -174,7 +179,7 @@ func ParseM3U(playlistPath string) ([]string, error) {
 // Otherwise, it performs natural numeric sorting on all discovered audio files.
 func ResolveAudioFiles(sourcePath string) ([]string, error) {
 	if strings.TrimSpace(sourcePath) == "" {
-		return nil, errors.New("sourcePath cannot be empty")
+		return nil, fmt.Errorf("%w: sourcePath cannot be empty", ErrInvalidInput)
 	}
 
 	info, err := os.Stat(sourcePath)
@@ -190,7 +195,7 @@ func ResolveAudioFiles(sourcePath string) ([]string, error) {
 				return nil, err
 			}
 			if len(files) == 0 {
-				return nil, fmt.Errorf("playlist %s contained no valid audio files", sourcePath)
+				return nil, fmt.Errorf("%w: playlist %s contained no valid audio files", ErrInvalidInput, sourcePath)
 			}
 			return files, nil
 		}
@@ -200,7 +205,7 @@ func ResolveAudioFiles(sourcePath string) ([]string, error) {
 			}
 			return []string{filepath.Clean(sourcePath)}, nil
 		}
-		return nil, fmt.Errorf("file %s is neither an audio file nor a supported playlist", sourcePath)
+		return nil, fmt.Errorf("%w: file %s is neither an audio file nor a supported playlist", ErrInvalidInput, sourcePath)
 	}
 
 	// Directory: check for .m3u / .m3u8 playlists first
@@ -236,6 +241,7 @@ func ResolveAudioFiles(sourcePath string) ([]string, error) {
 	}
 
 	// If playlist(s) found, attempt to parse the first one that yields existing audio files
+	var playlistIOError error
 	if len(playlists) > 0 {
 		SortFilesNaturally(playlists)
 		for _, pl := range playlists {
@@ -243,11 +249,18 @@ func ResolveAudioFiles(sourcePath string) ([]string, error) {
 			if err == nil && len(files) > 0 {
 				return files, nil
 			}
+			var pathErr *fs.PathError
+			if errors.As(err, &pathErr) {
+				playlistIOError = err
+			}
 		}
 	}
 
+	if playlistIOError != nil && len(candidateAudioFiles) < 2 {
+		return nil, playlistIOError
+	}
 	if len(candidateAudioFiles) == 0 {
-		return nil, fmt.Errorf("no audio files found in %s", sourcePath)
+		return nil, fmt.Errorf("%w: no audio files found in %s", ErrInvalidInput, sourcePath)
 	}
 
 	if len(candidateAudioFiles) == 1 && strings.EqualFold(filepath.Ext(candidateAudioFiles[0]), ".mp3") {

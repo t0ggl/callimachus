@@ -267,6 +267,9 @@ func TestQueue_FailJob_RetryAndMaxAttempts(t *testing.T) {
 	if err != nil || l1 == nil {
 		t.Fatalf("lease 1 failed: %v", err)
 	}
+	if err := q.UpdateProgress(ctx, item.ID, StageMuxing, 48, nil); err != nil {
+		t.Fatal(err)
+	}
 
 	err1 := errors.New("simulated error 1")
 	if err := q.FailJob(ctx, item.ID, err1); err != nil {
@@ -276,6 +279,9 @@ func TestQueue_FailJob_RetryAndMaxAttempts(t *testing.T) {
 	j1, _ := q.GetJob(ctx, item.ID)
 	if j1.Status != StatusPending {
 		t.Errorf("attempt 1: expected status 'pending', got '%s'", j1.Status)
+	}
+	if j1.CurrentStage != StageQueued || j1.ProgressPercent != 0 {
+		t.Errorf("attempt 1 retained stale progress: %+v", j1)
 	}
 	if j1.Attempts != 1 {
 		t.Errorf("attempt 1: expected attempts 1, got %d", j1.Attempts)

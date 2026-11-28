@@ -266,6 +266,7 @@ export interface DownloadItem {
   editionId?: string;
   requestId?: string;
   errorMessage?: string;
+  importQueued?: boolean;
   id: string;
   title: string;
   category: DownloadCategory;

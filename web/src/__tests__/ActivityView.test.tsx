@@ -13,7 +13,7 @@ it('renders downloads, converting editions and import history in one list withou
     downloads={testDownloads} logs={[{ id: 'log', timestamp: '', action: 'import', itemName: 'Imported book', status: 'success', details: 'Organized and tagged' }]} />);
   const list = within(screen.getByRole('list', { name: 'Book activity' }));
   expect(list.getAllByRole('listitem')).toHaveLength(3);
-  expect(list.getByText(/Converting · Preparing/)).toBeInTheDocument();
+  expect(list.getByText('Preparing')).toBeInTheDocument();
   expect(list.getByText(/Downloading/)).toBeInTheDocument();
   expect(list.getByText(/Completed/)).toBeInTheDocument();
   expect(screen.queryByRole('tab')).not.toBeInTheDocument();
@@ -25,15 +25,48 @@ it.each(['preparing', 'moving', 'completed'] as const)('keeps one row for an edi
     downloads={[{ ...testDownloads[0], editionId: 'edition', status: 'completed', requestId: 'request' }]}
     requests={[{ id: 'request', title: 'Same book', author: '', requestedBy: '', requestedAt: '', requestType: 'audiobook', status: 'downloading' }]} />);
   expect(screen.getAllByRole('listitem')).toHaveLength(1);
-  expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', stage === 'completed' ? '100' : '89.2');
-  expect(screen.getByText(new RegExp(stage === 'moving' ? 'Importing · Organizing' : stage === 'completed' ? 'Completed' : 'Converting · Preparing'))).toBeInTheDocument();
+  if (stage === 'preparing') {
+    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+    expect(screen.queryByText(/ETA:/)).not.toBeInTheDocument();
+  } else {
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', stage === 'completed' ? '100' : '78.4');
+  }
+  expect(screen.getByText(stage === 'moving' ? 'Importing · Organizing' : stage === 'completed' ? 'Completed' : 'Preparing')).toBeInTheDocument();
 });
 it('keeps different editions separate and shows errors and unknown ETA honestly', () => {
   render(<ActivityView {...base} conversionJobs={[{ ...testConversionJobs[0], editionId: 'audio', status: 'failed', errorMessage: 'Unreadable file', etaSeconds: 0 }]}
     downloads={[{ ...testDownloads[0], editionId: 'ebook', category: 'callimachus-ebooks', etaSeconds: 0 }]} />);
   expect(screen.getAllByRole('listitem')).toHaveLength(2);
   expect(screen.getByRole('alert')).toHaveTextContent('Unreadable file');
-  expect(screen.getByText(/ETA: Unavailable/)).toBeInTheDocument();
+  expect(within(screen.getByTestId('activity-audio')).queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.queryByText(/ETA:/)).not.toBeInTheDocument();
+  expect(screen.getByText('8.0 MB/s')).toBeInTheDocument();
+});
+
+it('shows measured conversion progress and an ETA only when available', () => {
+  const job = testConversionJobs[0];
+  const { rerender } = render(<ActivityView {...base} conversionJobs={[job]} />);
+  const progress = screen.getByRole('progressbar', { name: /conversion progress/ });
+  expect(progress).toHaveAttribute('aria-valuenow', '78.4');
+  expect(screen.getByText('64 kbps · ETA: 4 min')).toBeInTheDocument();
+
+  rerender(<ActivityView {...base} conversionJobs={[{ ...job, stage: 'muxing', etaSeconds: 0, bitrateKbps: 0 }]} />);
+  expect(screen.getByText('Converting · Muxing')).toBeInTheDocument();
+  expect(progress).toHaveAttribute('aria-valuenow', '78.4');
+  expect(screen.queryByText(/ETA:/)).not.toBeInTheDocument();
+});
+
+it.each([
+  ['queued', undefined, 'Waiting for a conversion worker'],
+  ['queued', 'Network interrupted', 'Waiting to retry conversion'],
+  ['processing', 'Network interrupted', 'Waiting to retry conversion'],
+] as const)('hides stale progress and timing for %s conversion waiting on a worker', (status, errorMessage, detail) => {
+  render(<ActivityView {...base} conversionJobs={[{
+    ...testConversionJobs[0], stage: status === 'processing' ? 'queued' : 'muxing', status, errorMessage,
+  }]} />);
+  expect(screen.getByText(`Queued · ${detail}`)).toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.queryByText(/ETA:|kbps/)).not.toBeInTheDocument();
 });
 it('shows one useful empty state', () => {
   render(<ActivityView {...base} />);
@@ -43,6 +76,30 @@ it('shows one useful empty state', () => {
 const ebook = { id: '1', bookId: 'book', title: 'Dune', author: 'Frank Herbert', requestedBy: 'Reader', requestedAt: '', requestType: 'ebook', status: 'searching', stage: 'evaluating' } as const;
 const audio = { ...ebook, id: '2', requestType: 'audiobook', status: 'available', stage: 'available' } as const;
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  [false, undefined, 'Download queued', 'Waiting for the download to finish'],
+  [true, undefined, 'Import queued', 'Waiting for import'],
+  [true, 'Temporary I/O error', 'Import queued', 'Waiting to retry import'],
+] as const)('shows a consistent eBook queue state (importQueued=%s, error=%s)', async (importQueued, errorMessage, stage, detail) => {
+  const user = userEvent.setup({ delay: null });
+  const request = { ...ebook, bookId: undefined, status: 'downloading', stage: 'downloading' } as const;
+  render(<ActivityView {...base} requests={[request]} downloads={[{
+    ...testDownloads[0], requestId: request.id, status: 'queued', importQueued, errorMessage,
+  }]} />);
+  expect(screen.getByText(`Queued · ${detail}`)).toBeInTheDocument();
+  expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
+  expect(screen.queryByText(/ETA:/)).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Dune eBook · Queued' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Details for Dune' }));
+  const stages = within(dialog.getByRole('list', { name: 'Acquisition stages' }));
+  expect(dialog.getByRole('heading', { name: 'eBook · Queued' })).toBeInTheDocument();
+  expect(dialog.getByText(detail)).toBeInTheDocument();
+  expect(stages.getByText(stage).parentElement).toHaveAttribute('aria-current', 'step');
+  expect(stages.getByText('Evaluating releases').parentElement).not.toHaveAttribute('aria-current');
+  expect(stages.queryByText('Downloading')?.parentElement?.getAttribute('aria-current')).not.toBe('step');
+});
 
 it('opens an audiobook request on its own tab and can switch using its book context', async () => {
   const user = userEvent.setup({ delay: null });

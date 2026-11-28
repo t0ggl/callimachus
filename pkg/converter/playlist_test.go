@@ -208,3 +208,17 @@ func TestPlaylist_ResolveAudioFiles(t *testing.T) {
 		t.Errorf("expected playlist order %v, got %v", expectedPlaylistOrder, resPlaylist)
 	}
 }
+
+func TestPlaylist_ResolveAudioFilesPreservesPlaylistIOFailure(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "book.mp3"), []byte("audio"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	playlist := filepath.Join(dir, "book.m3u")
+	if err := os.Symlink("missing.m3u", playlist); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ResolveAudioFiles(dir); !errors.Is(err, os.ErrNotExist) || IsPermanentFailure(err) {
+		t.Fatalf("expected retryable playlist read error, got %v", err)
+	}
+}

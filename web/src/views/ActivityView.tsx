@@ -42,7 +42,6 @@ interface ActivityViewProps extends ActivityData {
   onRetry?: () => void;
 }
 
-const duration = (seconds: number) => seconds > 0 ? `${Math.ceil(seconds / 60)} min` : 'Unavailable';
 const focusRing = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-300';
 const secondaryButton = `inline-flex items-center justify-center gap-1.5 min-h-11 sm:min-h-9 rounded-md border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-medium text-zinc-100 transition-colors hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed ${focusRing}`;
 
@@ -405,6 +404,8 @@ export const ActivityView: React.FC<ActivityViewProps> = (props) => {
                 const action = busy ? 'Working…' : isFinished(item) ? 'Remove' : 'Cancel';
                 const tone = phaseStyle(item.phase);
                 const statusText = [item.phase, item.detail].filter(Boolean).join(' · ');
+                const eta = item.eta && item.eta > 0 ? `ETA: ${Math.ceil(item.eta / 60)} min` : undefined;
+                const transfer = [item.speed, eta].filter(Boolean).join(' · ');
                 const formatBadgeTone = isAudiobookFormat(item.format)
                   ? 'border-purple-800/60 bg-purple-950/80 text-purple-300'
                   : item.format === 'eBook & Audiobook'
@@ -466,15 +467,13 @@ export const ActivityView: React.FC<ActivityViewProps> = (props) => {
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] tabular-nums">
                           <span className="font-mono font-medium text-zinc-200">{percent(item.progress).toFixed(1)}%</span>
-                          {!isFinished(item) && (
-                            <span className="font-mono text-zinc-400">
-                              {`${item.speed ? `${item.speed} · ` : ''}ETA: ${duration(item.eta || 0)}`}
-                            </span>
+                          {transfer && (
+                            <span className="font-mono text-zinc-400">{transfer}</span>
                           )}
                         </div>
                         <div
                           role="progressbar"
-                          aria-label={`${item.title} overall progress`}
+                          aria-label={`${item.title} ${item.conversionId && !isFinished(item) ? 'conversion' : 'overall'} progress`}
                           aria-valuemin={0}
                           aria-valuemax={100}
                           aria-valuenow={percent(item.progress)}
