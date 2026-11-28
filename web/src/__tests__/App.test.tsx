@@ -214,6 +214,53 @@ describe('App Integration', () => {
     expect(screen.getByTestId('series-card-ser_1')).toBeInTheDocument();
   });
 
+  it.each([
+    { result: 'empty', response: () => Response.json([]), text: 'No books found' },
+    { result: 'populated', response: () => Response.json(testBooks), text: 'The Obsidian Archive' },
+    { result: 'failed', response: () => new Response(null, { status: 500 }), text: 'Unable to load the library.' },
+  ])('shows library loading until the $result response arrives', async ({ result, response, text }) => {
+    let resolveBooks!: (response: Response) => void;
+    const pendingBooks = new Promise<Response>((resolve) => { resolveBooks = resolve; });
+    const fetchMock = vi.mocked(global.fetch);
+    const existingFetch = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((url, options) =>
+      url === '/api/books' ? pendingBooks : existingFetch(url, options),
+    );
+
+    render(<App />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/books'));
+    expect(screen.getByText('Loading library…').closest('[role="status"]')).toBeInTheDocument();
+    expect(screen.queryByText('No books found')).not.toBeInTheDocument();
+
+    resolveBooks(response());
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByText('Loading library…')).not.toBeInTheDocument();
+    if (result !== 'empty') expect(screen.queryByText('No books found')).not.toBeInTheDocument();
+  });
+
+  it('keeps loaded books visible while refreshing the library', async () => {
+    const user = userEvent.setup({ delay: null });
+    const fetchMock = vi.mocked(global.fetch);
+    const existingFetch = fetchMock.getMockImplementation()!;
+
+    render(<App />);
+    expect(await screen.findByText('The Obsidian Archive')).toBeInTheDocument();
+
+    let resolveBooks!: (response: Response) => void;
+    const pendingBooks = new Promise<Response>((resolve) => { resolveBooks = resolve; });
+    fetchMock.mockImplementation((url, options) =>
+      url === '/api/books' ? pendingBooks : existingFetch(url, options),
+    );
+    await user.click(screen.getByTestId('nav-catalog'));
+
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/books')).toHaveLength(2);
+    expect(screen.getByText('The Obsidian Archive')).toBeInTheDocument();
+    expect(screen.queryByText('Loading library…')).not.toBeInTheDocument();
+
+    resolveBooks(Response.json([]));
+    expect(await screen.findByText('No books found')).toBeInTheDocument();
+  });
+
   it('navigates between views when clicking sidebar navigation', async () => {
     const user = userEvent.setup({ delay: null });
     render(<App />);

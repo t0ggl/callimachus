@@ -1,7 +1,7 @@
 import { EntityView } from './views/EntityView';
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { Layout, NavView } from './components/Layout';
-import { CatalogView } from './views/CatalogView';
+import { CatalogView, type CatalogLoadState } from './views/CatalogView';
 import { ActivityView } from './views/ActivityView';
 import { EpubMetadataMismatchesView } from './views/EpubMetadataMismatchesView';
 import { SettingsView } from './views/SettingsView';
@@ -80,6 +80,7 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
   const canManage = currentUser?.role === 'admin' || currentUser?.role === 'curator';
   const canRequest = canManage || currentUser?.role === 'requester' || currentUser?.role === 'user';
   const [books, setBooks] = useState<Book[]>([]);
+  const [catalogLoadState, setCatalogLoadState] = useState<CatalogLoadState>('loading');
   const [authors, setAuthors] = useState<Author[]>([]);
   const [series, setSeries] = useState<Series[]>([]);
   const [indexers, setIndexers] = useState<IndexerConfig[]>([]);
@@ -143,26 +144,25 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
         redirectToOIDC();
         return;
       }
-      if (res.ok) {
-        const user: UserProfile = await res.json();
-        setCurrentUser(user);
-        setDefaultSearchFormat(user?.preferences?.defaultSearchFormat ?? 'ebook');
-        if (typeof user?.preferences?.bundleSeriesInLibrary === 'boolean') {
-          const bundlePref = user.preferences.bundleSeriesInLibrary;
-          setLibrarySettings((prev) => ({
-            ...prev,
-            bundleSeriesInLibrary: bundlePref,
-          }));
-        }
-      } else {
-        setCurrentUser(null);
+      if (!res.ok) throw new Error('Unable to load user profile');
+      const user: UserProfile = await res.json();
+      setCurrentUser(user);
+      setDefaultSearchFormat(user?.preferences?.defaultSearchFormat ?? 'ebook');
+      if (typeof user?.preferences?.bundleSeriesInLibrary === 'boolean') {
+        const bundlePref = user.preferences.bundleSeriesInLibrary;
+        setLibrarySettings((prev) => ({
+          ...prev,
+          bundleSeriesInLibrary: bundlePref,
+        }));
       }
     } catch {
       setCurrentUser(null);
+      setCatalogLoadState((state) => state === 'loading' ? 'error' : state);
     }
   }, [redirectToOIDC]);
 
   const fetchCatalog = useCallback(async () => {
+    let booksLoaded = false;
     try {
       const [booksRes, authorsRes, seriesRes] = await Promise.all([
         fetch('/api/books'),
@@ -178,6 +178,7 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
         const nextBooks: Book[] = Array.isArray(data) ? data : [];
         setBooks(nextBooks);
         setSelectedBook((current) => nextBooks.find((book) => book.id === current?.id) ?? current);
+        booksLoaded = true;
       }
       if (authorsRes.ok) {
         const data = await authorsRes.json();
@@ -189,6 +190,12 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
       }
     } catch (err) {
       console.error('Failed to load catalog', err);
+    } finally {
+      if (booksLoaded) {
+        setCatalogLoadState('ready');
+      } else {
+        setCatalogLoadState((state) => state === 'loading' ? 'error' : state);
+      }
     }
   }, [redirectToOIDC]);
 
@@ -461,6 +468,7 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
         ) : currentView === 'catalog' && (
           <CatalogView
             books={books}
+            loadState={catalogLoadState}
             authors={authors}
             series={series}
             bundleSeriesInLibrary={bundleSeriesInLibrary}

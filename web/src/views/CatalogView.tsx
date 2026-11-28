@@ -191,8 +191,11 @@ function buildCatalogDisplayItems(
   return allItems;
 }
 
+export type CatalogLoadState = 'loading' | 'ready' | 'error';
+
 interface CatalogViewProps {
   books: Book[];
+  loadState?: CatalogLoadState;
   authors: Author[];
   series: Series[];
   bundleSeriesInLibrary?: boolean;
@@ -210,6 +213,7 @@ interface CatalogViewProps {
 
 export const CatalogView: React.FC<CatalogViewProps> = ({
   books,
+  loadState = 'ready',
   authors,
   series,
   bundleSeriesInLibrary = true,
@@ -881,7 +885,30 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
       {/* TAB CONTENT: BOOKS */}
       {activeTab === 'books' && (
         <>
-          {displayItems.length === 0 ? (
+          {loadState === 'loading' ? (
+            <div role="status" className="space-y-3">
+              <p className="text-xs text-zinc-300">Loading library…</p>
+              <div
+                aria-hidden="true"
+                className={viewMode === 'grid'
+                  ? 'grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4'
+                  : 'space-y-2'}
+              >
+                {[0, 1].map((index) => (
+                  <div
+                    key={index}
+                    className={`rounded-lg border border-zinc-800 bg-zinc-900/90 motion-safe:animate-pulse ${
+                      viewMode === 'grid' ? 'aspect-[2/3]' : 'h-12'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+          ) : loadState === 'error' ? (
+            <div role="alert" className="rounded-lg border border-red-900/60 bg-red-950/30 px-4 py-3 text-sm text-red-200">
+              Unable to load the library.
+            </div>
+          ) : displayItems.length === 0 ? (
             <div className="py-20 text-center border border-dashed border-zinc-800 rounded-xl">
               <BookOpen className="w-8 h-8 text-zinc-600 mx-auto mb-2" />
               <div className="text-sm font-medium text-zinc-400">No books found</div>
