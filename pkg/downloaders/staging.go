@@ -162,13 +162,13 @@ func (sm *StagingMonitor) PollOnce(ctx context.Context) error {
 		var item database.DownloadQueueItem
 		var requestFormat string
 		// Match selected releases by their exact release name, never fuzzy-match books.
-		err = sm.db.QueryRowContext(ctx, `SELECT q.id, q.title, q.edition_id, q.status, COALESCE(r.format, '')
+		err = sm.db.QueryRowContext(ctx, `SELECT q.id, q.title, q.edition_id, q.status, COALESCE(q.protocol, ''), COALESCE(r.format, '')
 			FROM download_queue q LEFT JOIN book_requests r ON r.id=q.request_id
 			WHERE q.staging_path = ? OR (q.title = ? AND q.status IN ('queued','downloading','dispatching'))
 			ORDER BY (q.status IN ('queued','downloading','dispatching')) DESC,
 				(r.format IS NULL OR r.format='both' OR (r.format='epub' AND ?) OR (r.format='m4b' AND ?)) DESC,
 				q.created_at LIMIT 1`,
-			path, title, len(ebooks) > 0, len(audio) > 0).Scan(&item.ID, &item.Title, &item.EditionID, &item.Status, &requestFormat)
+			path, title, len(ebooks) > 0, len(audio) > 0).Scan(&item.ID, &item.Title, &item.EditionID, &item.Status, &item.Protocol, &requestFormat)
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
 		}
@@ -257,6 +257,7 @@ func (sm *StagingMonitor) dispatchPostProcessing(ctx context.Context, item datab
 	if strings.TrimSpace(bookDetails.Description) == "" && sm.enrichMetadata != nil {
 		bookDetails = sm.enrichMetadata(ctx, bookDetails)
 	}
+	bookDetails.PreserveSource = strings.EqualFold(strings.TrimSpace(item.Protocol), "torrent")
 
 	// 1. Process recognized eBooks
 	if len(ebookFiles) > 0 {

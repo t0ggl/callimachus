@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 
 	"github.com/t0ggl/callimachus/pkg/epub"
@@ -773,5 +774,157 @@ func TestOrganizeBook_EPUBFailurePreservesPriorContentAndSource(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestAtomicHardlinkOrCopy(t *testing.T) {
+	tmpDir := t.TempDir()
+	src := filepath.Join(tmpDir, "source", "book.m4b")
+	dst := filepath.Join(tmpDir, "library", "book.m4b")
+	if err := os.MkdirAll(filepath.Dir(src), 0755); err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("audiobook payload")
+	if err := os.WriteFile(src, payload, 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Hardlink on same filesystem preserves source and shares inode.
+	if err := AtomicHardlinkOrCopy(src, dst); err != nil {
+		t.Fatalf("AtomicHardlinkOrCopy: %v", err)
+	}
+	srcInfo, err := os.Stat(src)
+	if err != nil {
+		t.Fatalf("source should remain intact: %v", err)
+	}
+	dstInfo, err := os.Stat(dst)
+	if err != nil {
+		t.Fatalf("destination missing: %v", err)
+	}
+	if !os.SameFile(srcInfo, dstInfo) {
+		t.Fatalf("expected hardlink (same inode), got distinct files")
+	}
+
+	// 2. Calling again when already hardlinked is a no-op.
+	if err := AtomicHardlinkOrCopy(src, dst); err != nil {
+		t.Fatalf("AtomicHardlinkOrCopy already linked: %v", err)
+	}
+
+	// 3. Replaces an existing distinct destination file with a hardlink.
+	if err := os.WriteFile(dst, []byte("old content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	// Recreate dst as a distinct inode first.
+	if err := os.Remove(dst); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dst, []byte("old distinct content"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(src, payload, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := AtomicHardlinkOrCopy(src, dst); err != nil {
+		t.Fatalf("AtomicHardlinkOrCopy replace existing: %v", err)
+	}
+	srcInfo, _ = os.Stat(src)
+	dstInfo, _ = os.Stat(dst)
+	if !os.SameFile(srcInfo, dstInfo) {
+		t.Fatalf("expected replacement to hardlink source and destination")
+	}
+
+	// 4. Falls back to atomic copy (preserving source) when hardlink fails (e.g. EXDEV).
+	dstCopy := filepath.Join(tmpDir, "library", "copy_fallback.m4b")
+	origLink := linkFile
+	linkFile = func(string, string) error { return &os.LinkError{Op: "link", Err: syscall.EXDEV} }
+	t.Cleanup(func() { linkFile = origLink })
+	if err := AtomicHardlinkOrCopy(src, dstCopy); err != nil {
+		t.Fatalf("AtomicHardlinkOrCopy fallback copy: %v", err)
+	}
+	linkFile = origLink
+
+	srcInfo, err = os.Stat(src)
+	if err != nil {
+		t.Fatalf("source must remain after copy fallback: %v", err)
+	}
+	copyInfo, err := os.Stat(dstCopy)
+	if err != nil {
+		t.Fatalf("copied destination missing: %v", err)
+	}
+	if os.SameFile(srcInfo, copyInfo) {
+		t.Fatalf("expected distinct file on copy fallback")
+	}
+	got, err := os.ReadFile(dstCopy)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("copied content mismatch: got %q err=%v", got, err)
+	}
+
+	// 5. Rejects symlinks.
+	sym := filepath.Join(tmpDir, "sym.m4b")
+	if err := os.Symlink(src, sym); err != nil {
+		t.Fatal(err)
+	}
+	if err := AtomicHardlinkOrCopy(sym, filepath.Join(tmpDir, "out.m4b")); !errors.Is(err, ErrSymlinkForbidden) {
+		t.Fatalf("expected ErrSymlinkForbidden for source symlink, got %v", err)
+	}
+}
+
+func TestOrganizeBook_PreserveSource(t *testing.T) {
+	t.Parallel()
+
+	libraryRoot := t.TempDir()
+	srcDir := t.TempDir()
+
+	// Unchanged media (m4b): hardlinked, source preserved.
+	srcM4B := filepath.Join(srcDir, "release.m4b")
+	if err := os.WriteFile(srcM4B, []byte("m4b bytes"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	res, err := OrganizeBook(libraryRoot, BookDetails{
+		Title:          "Torrent Audio",
+		Author:         "Test Author",
+		Year:           2024,
+		PreserveSource: true,
+	}, srcM4B, nil)
+	if err != nil {
+		t.Fatalf("OrganizeBook m4b: %v", err)
+	}
+	srcInfo, err := os.Stat(srcM4B)
+	if err != nil {
+		t.Fatalf("source m4b should be preserved: %v", err)
+	}
+	dstInfo, err := os.Stat(res.MediaPath)
+	if err != nil {
+		t.Fatalf("dest m4b missing: %v", err)
+	}
+	if !os.SameFile(srcInfo, dstInfo) {
+		t.Fatalf("expected m4b to be hardlinked when PreserveSource is true")
+	}
+
+	// Rewritten EPUB: destination gets updated EPUB, original source EPUB remains intact.
+	srcEPUB := filepath.Join(srcDir, "dirty.epub")
+	createTestEPUBWithCover(t, srcEPUB, nil)
+	origBytes, err := os.ReadFile(srcEPUB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	epubRes, err := OrganizeBook(libraryRoot, BookDetails{
+		Title:          "Canonical Title",
+		Author:         "Canonical Author",
+		Year:           2025,
+		PreserveSource: true,
+	}, srcEPUB, nil)
+	if err != nil {
+		t.Fatalf("OrganizeBook epub: %v", err)
+	}
+	afterSrcBytes, err := os.ReadFile(srcEPUB)
+	if err != nil {
+		t.Fatalf("source epub should remain intact for seeding: %v", err)
+	}
+	if !bytes.Equal(origBytes, afterSrcBytes) {
+		t.Fatalf("source epub was modified in place")
+	}
+	if _, err := os.Stat(epubRes.MediaPath); err != nil {
+		t.Fatalf("dest epub missing: %v", err)
 	}
 }
