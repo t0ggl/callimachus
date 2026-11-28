@@ -10,8 +10,8 @@ import (
 )
 
 var (
-	ErrImportFinishing   = errors.New("import is finishing; try again when it completes")
-	ErrCompletedActivity = errors.New("completed activity cannot be removed")
+	ErrImportFinishing   = errors.New("Import is finishing. Try again when it completes.")
+	ErrCompletedActivity = errors.New("Completed activity cannot be removed.")
 )
 
 type Event struct {

@@ -545,7 +545,7 @@ func (s *Server) withAuthGate(next *http.ServeMux) http.Handler {
 			slog.DebugContext(r.Context(), "API request denied", "reason", "unauthenticated")
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+			_, _ = w.Write([]byte(`{"error":"Unauthorized."}`))
 			return
 		}
 
@@ -600,7 +600,7 @@ func (s *Server) handleSPA(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "api endpoint not found",
+			"error": "API endpoint not found.",
 		})
 		return
 	}

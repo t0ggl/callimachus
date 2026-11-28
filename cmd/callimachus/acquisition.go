@@ -81,7 +81,7 @@ func (s *Server) handleAcquisitionFailure(w http.ResponseWriter, r *http.Request
 		Error   string `json:"error"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&event); err != nil || event.QueueID == "" {
-		http.Error(w, "queue_id is required", 400)
+		http.Error(w, "Queue ID is required", 400)
 		return
 	}
 	result, err := s.db.ExecContext(r.Context(), `UPDATE download_queue SET status='failed',error_message=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status IN ('queued','downloading','dispatching') AND request_id IS NOT NULL`, event.Error, event.QueueID)

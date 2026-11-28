@@ -231,7 +231,7 @@ func TestSettingsAPI_AdminOnlyRBAC(t *testing.T) {
 			}
 			rec := httptest.NewRecorder()
 			srv.httpServer.Handler.ServeHTTP(rec, req)
-			assertErrorJSON(t, rec, http.StatusUnauthorized, "unauthorized")
+			assertErrorJSON(t, rec, http.StatusUnauthorized, "Unauthorized.")
 		})
 
 		for _, role := range []string{auth.RoleCurator, auth.RoleRequester, auth.RoleGuest} {
@@ -243,7 +243,7 @@ func TestSettingsAPI_AdminOnlyRBAC(t *testing.T) {
 				req.AddCookie(cookies[role])
 				rec := httptest.NewRecorder()
 				srv.httpServer.Handler.ServeHTTP(rec, req)
-				assertErrorJSON(t, rec, http.StatusForbidden, "forbidden")
+				assertErrorJSON(t, rec, http.StatusForbidden, "Forbidden.")
 			})
 		}
 

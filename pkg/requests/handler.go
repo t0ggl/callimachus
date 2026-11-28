@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/t0ggl/callimachus/pkg/auth"
 	"github.com/t0ggl/callimachus/pkg/database"
@@ -134,23 +136,23 @@ func parseRequestID(r *http.Request) (int64, error) {
 
 func (h *Handler) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 		return
 	}
 
 	user := h.getUser(r)
 	if user == nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
+		writeError(w, http.StatusUnauthorized, "Unauthorized.")
 		return
 	}
 	if !auth.HasRole(user.Role, auth.RoleRequester) {
-		writeError(w, http.StatusForbidden, "forbidden")
+		writeError(w, http.StatusForbidden, "Forbidden.")
 		return
 	}
 
 	var input CreateRequestInput
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request body")
+		writeError(w, http.StatusBadRequest, "Invalid request body.")
 		return
 	}
 	input.UserID = user.ID
@@ -180,7 +182,7 @@ func (h *Handler) handleCreateRequest(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleListRequests(w http.ResponseWriter, r *http.Request) {
 	user := h.getUser(r)
 	if user == nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
+		writeError(w, http.StatusUnauthorized, "Unauthorized.")
 		return
 	}
 
@@ -219,20 +221,20 @@ func (h *Handler) handleListRequests(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) handleGetRequest(w http.ResponseWriter, r *http.Request) {
 	user := h.getUser(r)
 	if user == nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
+		writeError(w, http.StatusUnauthorized, "Unauthorized.")
 		return
 	}
 
 	id, err := parseRequestID(r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid request id")
+		writeError(w, http.StatusBadRequest, "Invalid request ID.")
 		return
 	}
 
 	req, err := h.service.GetRequest(r.Context(), id)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
-			writeError(w, http.StatusNotFound, "request not found")
+			writeError(w, http.StatusNotFound, "Request not found.")
 			return
 		}
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -241,13 +243,13 @@ func (h *Handler) handleGetRequest(w http.ResponseWriter, r *http.Request) {
 
 	// Regular users can only access their own requests.
 	if !auth.HasRole(user.Role, auth.RoleCurator) && req.UserID != user.ID {
-		writeError(w, http.StatusForbidden, "forbidden")
+		writeError(w, http.StatusForbidden, "Forbidden.")
 		return
 	}
 
 	if r.Method == http.MethodDelete {
 		if !auth.HasRole(user.Role, auth.RoleRequester) {
-			writeError(w, http.StatusForbidden, "forbidden")
+			writeError(w, http.StatusForbidden, "Forbidden.")
 			return
 		}
 		err := h.service.dismiss(r.Context(), id)
@@ -255,7 +257,7 @@ func (h *Handler) handleGetRequest(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, ErrImportFinishing), errors.Is(err, ErrCompletedActivity):
 			writeError(w, http.StatusConflict, err.Error())
 		case err != nil:
-			writeError(w, http.StatusInternalServerError, "unable to remove activity")
+			writeError(w, http.StatusInternalServerError, "Unable to remove activity.")
 		default:
 			if h.acquisition != nil {
 				h.acquisition.Stop(id)
@@ -266,7 +268,7 @@ func (h *Handler) handleGetRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	events, err := h.service.events(r.Context(), id)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "unable to load search log")
+		writeError(w, http.StatusInternalServerError, "Unable to load search log.")
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -281,37 +283,49 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
+func formatAPIError(msg string) string {
+	msg = strings.TrimSpace(msg)
+	if msg == "" {
+		return msg
+	}
+	r, size := utf8.DecodeRuneInString(msg)
+	if r == utf8.RuneError || !unicode.IsLower(r) {
+		return msg
+	}
+	return string(unicode.ToUpper(r)) + msg[size:]
+}
+
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+	writeJSON(w, status, map[string]string{"error": formatAPIError(msg)})
 }
 
 func (h *Handler) handleCandidates(w http.ResponseWriter, r *http.Request) {
 	user := h.getUser(r)
 	if user == nil {
-		writeError(w, 401, "unauthorized")
+		writeError(w, 401, "Unauthorized.")
 		return
 	}
 	id, err := parseRequestID(r)
 	if err != nil {
-		writeError(w, 400, "invalid request id")
+		writeError(w, 400, "Invalid request ID.")
 		return
 	}
 	req, err := h.service.GetRequest(r.Context(), id)
 	if err != nil {
-		writeError(w, 404, "request not found")
+		writeError(w, 404, "Request not found.")
 		return
 	}
 	if req.UserID != user.ID && !auth.HasRole(user.Role, auth.RoleCurator) {
-		writeError(w, 403, "forbidden")
+		writeError(w, 403, "Forbidden.")
 		return
 	}
 	isMutating := strings.HasSuffix(r.URL.Path, "/refresh") || strings.HasSuffix(r.URL.Path, "/download")
 	if isMutating && !auth.HasRole(user.Role, auth.RoleRequester) {
-		writeError(w, 403, "forbidden")
+		writeError(w, 403, "Forbidden.")
 		return
 	}
 	if h.acquisition == nil {
-		writeError(w, 503, "acquisition unavailable")
+		writeError(w, 503, "Acquisition service is unavailable.")
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/refresh") {
@@ -322,7 +336,7 @@ func (h *Handler) handleCandidates(w http.ResponseWriter, r *http.Request) {
 			Key string `json:"key"`
 		}
 		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body) != nil {
-			writeError(w, 400, "invalid candidate")
+			writeError(w, 400, "Invalid candidate selection.")
 			return
 		}
 		err = h.acquisition.Download(r.Context(), id, body.Key)
@@ -330,10 +344,17 @@ func (h *Handler) handleCandidates(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if strings.HasSuffix(r.URL.Path, "/download") {
 			status := 502
-			msg := err.Error()
-			if errors.Is(err, ErrReleaseNotFound) {
-				status = 404
+			msg := formatAPIError(err.Error())
+			switch {
+			case errors.Is(err, ErrDownloadActive):
+				status = http.StatusConflict
+				msg = ErrDownloadActive.Error()
+			case errors.Is(err, ErrReleaseNotFound):
+				status = http.StatusNotFound
 				msg = ErrReleaseNotFound.Error()
+			case errors.Is(err, ErrNotFound):
+				status = http.StatusNotFound
+				msg = "The requested release is no longer available. Refresh the list and try again."
 			}
 			payload := map[string]any{"error": msg}
 			if candidates, cErr := h.acquisition.Candidates(r.Context(), id); cErr == nil {

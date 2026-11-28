@@ -340,7 +340,7 @@ func TestMiddleware_RequireAuth(t *testing.T) {
 	if recUnauth.Header().Get("Content-Type") != "application/json" {
 		t.Errorf("expected application/json Content-Type, got %q", recUnauth.Header().Get("Content-Type"))
 	}
-	if !strings.Contains(recUnauth.Body.String(), `"unauthorized"`) {
+	if !strings.Contains(recUnauth.Body.String(), `"Unauthorized."`) {
 		t.Errorf("expected unauthorized JSON error, got %s", recUnauth.Body.String())
 	}
 

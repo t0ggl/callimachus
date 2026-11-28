@@ -602,3 +602,53 @@ func TestDownloadDoesNotRetryNon404Errors(t *testing.T) {
 		t.Fatalf("non-404 error must not trigger search retry: searches=%d grabs=%d", *searches, *grabs)
 	}
 }
+
+func TestDownloadReturnsActiveStatusAndConflictOnDuplicate(t *testing.T) {
+	a, id, _, _ := acquisitionFixture(t)
+	ctx := context.Background()
+	if err := a.Refresh(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+
+	svc := NewRequestService(a.DB)
+	h := NewHandler(HandlerConfig{Service: svc, DB: a.DB, Acquisition: a})
+	t.Cleanup(h.sessionMgr.Close)
+	mux := http.NewServeMux()
+	h.RegisterRoutes(mux)
+
+	req1 := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/requests/%d/download", id), bytes.NewBufferString(`{"key":"1:0"}`))
+	req1 = req1.WithContext(auth.ContextWithUser(ctx, &auth.User{ID: "reader", Role: auth.RoleRequester}))
+	w1 := httptest.NewRecorder()
+	mux.ServeHTTP(w1, req1)
+	if w1.Code != http.StatusOK {
+		t.Fatalf("expected 200 on first download, got %d: %s", w1.Code, w1.Body.String())
+	}
+	var candidates []Candidate
+	if err := json.Unmarshal(w1.Body.Bytes(), &candidates); err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) == 0 || candidates[0].Status != "queued" {
+		t.Fatalf("expected downloaded candidate to have status 'queued', got %+v", candidates)
+	}
+
+	req2 := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/requests/%d/download", id), bytes.NewBufferString(`{"key":"1:0"}`))
+	req2 = req2.WithContext(auth.ContextWithUser(ctx, &auth.User{ID: "reader", Role: auth.RoleRequester}))
+	w2 := httptest.NewRecorder()
+	mux.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusConflict {
+		t.Fatalf("expected 409 Conflict on duplicate download, got %d: %s", w2.Code, w2.Body.String())
+	}
+	var conflictBody struct {
+		Error      string      `json:"error"`
+		Candidates []Candidate `json:"candidates"`
+	}
+	if err := json.Unmarshal(w2.Body.Bytes(), &conflictBody); err != nil {
+		t.Fatal(err)
+	}
+	if conflictBody.Error != ErrDownloadActive.Error() {
+		t.Fatalf("expected error %q, got %q", ErrDownloadActive.Error(), conflictBody.Error)
+	}
+	if len(conflictBody.Candidates) == 0 || conflictBody.Candidates[0].Status != "queued" {
+		t.Fatalf("expected conflict response to include active candidate status, got %+v", conflictBody.Candidates)
+	}
+}

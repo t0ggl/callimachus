@@ -275,7 +275,7 @@ func Authenticate(sessionMgr *SessionManager, db *database.DB) func(http.Handler
 }
 
 // RequireAuth returns a middleware that enforces an authenticated user in the request context.
-// Unauthenticated requests are rejected with HTTP 401 Unauthorized and JSON {"error":"unauthorized"}.
+// Unauthenticated requests are rejected with HTTP 401 Unauthorized and JSON {"error":"Unauthorized."}.
 func RequireAuth() func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -283,7 +283,7 @@ func RequireAuth() func(http.Handler) http.Handler {
 			if !ok || user == nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+				_, _ = w.Write([]byte(`{"error":"Unauthorized."}`))
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -301,7 +301,7 @@ func RequireRole(roles ...string) func(http.Handler) http.Handler {
 			if !ok || user == nil {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+				_, _ = w.Write([]byte(`{"error":"Unauthorized."}`))
 				return
 			}
 			allowed := false
@@ -314,7 +314,7 @@ func RequireRole(roles ...string) func(http.Handler) http.Handler {
 			if !allowed {
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusForbidden)
-				_, _ = w.Write([]byte(`{"error":"forbidden"}`))
+				_, _ = w.Write([]byte(`{"error":"Forbidden."}`))
 				return
 			}
 			next.ServeHTTP(w, r)

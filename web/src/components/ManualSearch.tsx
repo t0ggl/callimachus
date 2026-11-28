@@ -44,7 +44,20 @@ type Candidate = {
   score: number;
   penalty: number;
   breakdown: Record<string, number>;
+  status?: string;
 };
+
+const activeDownloadLabels: Record<string, string> = {
+  dispatching: 'Starting…',
+  queued: 'Queued',
+  downloading: 'Downloading',
+  importing: 'Importing',
+  converting: 'Converting',
+  staged: 'Staged',
+};
+
+const isActiveDownload = (status?: string): status is keyof typeof activeDownloadLabels =>
+  Boolean(status && status in activeDownloadLabels);
 export function ManualSearch({
   requestId,
   requestFormat = 'epub',
@@ -128,7 +141,10 @@ function CandidateList({ format, resolveRequest }: {
 }) {
   const requestRef = useRef<Acquisition>(null);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [busy, setBusy] = useState(true);
+  const [loading, setLoading] = useState<'initial' | 'refresh' | null>('initial');
+  const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
+  const [startedKey, setStartedKey] = useState<string | null>(null);
+  const [hasActiveDownload, setHasActiveDownload] = useState(false);
   const [error, setError] = useState('');
   const filterCandidates = (results: Candidate[], reqFormat: RequestFormat) =>
     reqFormat === 'both'
@@ -138,8 +154,15 @@ function CandidateList({ format, resolveRequest }: {
         })
       : results;
 
+  const busy = loading !== null || downloadingKey !== null;
+  const downloadActive = hasActiveDownload || startedKey !== null || downloadingKey !== null;
+
   const load = async (action = '', key?: string) => {
-    setBusy(true);
+    if (action === 'download' && key) {
+      setDownloadingKey(key);
+    } else {
+      setLoading(action === 'refresh' ? 'refresh' : 'initial');
+    }
     setError('');
     try {
       const request = requestRef.current ??= await resolveRequest();
@@ -156,18 +179,29 @@ function CandidateList({ format, resolveRequest }: {
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         if (Array.isArray(data.candidates)) {
+          setHasActiveDownload(data.candidates.some((c: Candidate) => isActiveDownload(c.status)));
           setCandidates(filterCandidates(data.candidates, request.format));
         }
         throw new Error(
-          data.error || 'Unable to load candidates. Try Refresh.',
+          data.error ||
+            (action === 'download'
+              ? 'Unable to start download. Please try again.'
+              : 'Unable to load candidates. Try Refresh.'),
         );
       }
       const results: Candidate[] = await res.json();
+      setHasActiveDownload(results.some((c) => isActiveDownload(c.status)));
+      if (action === 'download' && key) {
+        setStartedKey(results.some((c) => c.key === key && isActiveDownload(c.status)) ? null : key);
+      } else {
+        setStartedKey(null);
+      }
       setCandidates(filterCandidates(results, request.format));
     } catch (e) {
       setError((e as Error).message);
     } finally {
-      setBusy(false);
+      setLoading(null);
+      setDownloadingKey(null);
     }
   };
   useEffect(() => {
@@ -189,9 +223,18 @@ function CandidateList({ format, resolveRequest }: {
           Refresh
         </button>
       </div>
-      {busy && <p role="status" className="my-3 text-sm text-zinc-300">Loading download options…</p>}
+      {loading && (
+        <p role="status" className="my-3 text-sm text-zinc-300">
+          {loading === 'refresh' ? 'Refreshing download options…' : 'Loading download options…'}
+        </p>
+      )}
+      {!loading && !downloadingKey && downloadActive && !error && (
+        <p role="status" className="my-3 rounded-md border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-sm text-blue-200">
+          A download is currently active for this book. You can track its progress in Activity.
+        </p>
+      )}
       {error && (
-        <p role="alert" className="text-red-300 mt-3">
+        <p role="alert" className="my-3 text-sm text-red-300">
           {error}
         </p>
       )}
@@ -215,37 +258,64 @@ function CandidateList({ format, resolveRequest }: {
             </tr>
           </thead>
           <tbody>
-            {candidates.map((c) => (
-              <tr key={c.key} className="border-t border-zinc-800 hover:bg-zinc-800/50">
-                <td className="min-w-48 p-2 font-medium wrap-anywhere">{c.release.title}</td>
-                <td className="p-2">{c.format || 'Unknown'}</td>
-                <td className="whitespace-nowrap p-2 tabular-nums">
-                  {(c.release.size / 1048576).toFixed(1)} MB
-                </td>
-                <td className="p-2 tabular-nums">{c.release.seeders || 0}</td>
-                <td className="p-2">
-                  {[
-                    Object.entries(c.breakdown)
-                      .map(([k, v]) => `${k}: ${v > 0 ? '+' : ''}${v}`)
-                      .join(', '),
-                    `failure: ${c.penalty}`,
-                  ]
-                    .filter(Boolean)
-                    .join('; ')}
-                </td>
-                <td className="p-2 tabular-nums">{c.score}</td>
-                <td className="p-2">
-                  <button
-                    disabled={busy}
-                    type="button"
-                    className={`rounded px-2 py-1.5 font-medium text-blue-300 hover:bg-zinc-800 disabled:opacity-50 ${focusStyle}`}
-                    onClick={() => void load('download', c.key)}
-                  >
-                    Download
-                  </button>
-                </td>
-              </tr>
-            ))}
+            {candidates.map((c) => {
+              const activeStatus = isActiveDownload(c.status)
+                ? c.status
+                : c.key === startedKey
+                  ? 'queued'
+                  : undefined;
+              const isStarting = downloadingKey === c.key;
+              return (
+                <tr key={c.key} className="border-t border-zinc-800 hover:bg-zinc-800/50">
+                  <td className="min-w-48 p-2 font-medium wrap-anywhere">{c.release.title}</td>
+                  <td className="p-2">{c.format || 'Unknown'}</td>
+                  <td className="whitespace-nowrap p-2 tabular-nums">
+                    {(c.release.size / 1048576).toFixed(1)} MB
+                  </td>
+                  <td className="p-2 tabular-nums">{c.release.seeders || 0}</td>
+                  <td className="p-2">
+                    {[
+                      Object.entries(c.breakdown)
+                        .map(([k, v]) => `${k}: ${v > 0 ? '+' : ''}${v}`)
+                        .join(', '),
+                      `failure: ${c.penalty}`,
+                    ]
+                      .filter(Boolean)
+                      .join('; ')}
+                  </td>
+                  <td className="p-2 tabular-nums">{c.score}</td>
+                  <td className="p-2">
+                    {isStarting ? (
+                      <button
+                        disabled
+                        type="button"
+                        className="rounded px-2 py-1.5 font-medium text-blue-200 opacity-75"
+                      >
+                        Starting…
+                      </button>
+                    ) : activeStatus ? (
+                      <button
+                        disabled
+                        type="button"
+                        className="rounded px-2 py-1.5 font-medium text-emerald-300 opacity-90"
+                      >
+                        {activeDownloadLabels[activeStatus]}
+                      </button>
+                    ) : (
+                      <button
+                        disabled={busy || downloadActive}
+                        type="button"
+                        title={downloadActive ? 'A download is already active for this book.' : undefined}
+                        className={`rounded px-2 py-1.5 font-medium text-blue-300 hover:bg-zinc-800 disabled:opacity-50 ${focusStyle}`}
+                        onClick={() => void load('download', c.key)}
+                      >
+                        Download
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>}

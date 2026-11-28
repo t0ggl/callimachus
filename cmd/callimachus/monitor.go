@@ -743,7 +743,7 @@ func (s *Server) handleBookMonitor(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if id == "" || strings.Contains(id, "/") {
-		http.Error(w, "Invalid book id", http.StatusBadRequest)
+		http.Error(w, "Invalid book ID", http.StatusBadRequest)
 		return
 	}
 	var input struct {
@@ -781,7 +781,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if !ok || user == nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unauthorized."})
 		return
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
@@ -794,7 +794,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if id == "" || strings.Contains(id, "/") {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid book id"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid book ID."})
 		return
 	}
 
@@ -803,7 +803,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to cancel book"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to cancel book."})
 		return
 	}
 	defer tx.Rollback()
@@ -813,13 +813,13 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if errors.Is(err, sql.ErrNoRows) {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "book not found"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Book not found."})
 		return
 	}
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to load book"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to load book."})
 		return
 	}
 
@@ -838,7 +838,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active requests"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active requests."})
 		return
 	}
 	var activeRequests []activeReq
@@ -848,7 +848,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 			reqRows.Close()
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active requests"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active requests."})
 			return
 		}
 		activeRequests = append(activeRequests, item)
@@ -857,7 +857,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 		reqRows.Close()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active requests"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active requests."})
 		return
 	}
 	reqRows.Close()
@@ -876,7 +876,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active downloads"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active downloads."})
 		return
 	}
 	var standaloneDownloads []activeJob
@@ -886,7 +886,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 			dlRows.Close()
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active downloads"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active downloads."})
 			return
 		}
 		standaloneDownloads = append(standaloneDownloads, item)
@@ -895,7 +895,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 		dlRows.Close()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active downloads"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active downloads."})
 		return
 	}
 	dlRows.Close()
@@ -908,7 +908,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active conversions"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active conversions."})
 		return
 	}
 	var standaloneConversions []activeJob
@@ -918,7 +918,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 			convRows.Close()
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active conversions"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active conversions."})
 			return
 		}
 		standaloneConversions = append(standaloneConversions, item)
@@ -927,7 +927,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 		convRows.Close()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to inspect active conversions"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to inspect active conversions."})
 		return
 	}
 	convRows.Close()
@@ -937,7 +937,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 		if !isCurator && req.userID != user.ID && req.userID != "catalog-monitor" {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusForbidden)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "forbidden"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Forbidden."})
 			return
 		}
 		if req.finishing {
@@ -950,7 +950,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if (len(standaloneDownloads) > 0 || len(standaloneConversions) > 0) && !isCurator {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusForbidden)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "forbidden"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Forbidden."})
 		return
 	}
 	for _, job := range standaloneDownloads {
@@ -980,21 +980,21 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 			WHERE id=? AND dismissed=0 AND status != ?`, req.id, requests.StatusAvailable); err != nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to cancel book request"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to cancel book request."})
 			return
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE conversion_queue SET status='cancelled',updated_at=CURRENT_TIMESTAMP
 			WHERE status IN ('pending','processing') AND download_id IN (SELECT id FROM download_queue WHERE request_id=?)`, req.id); err != nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to cancel conversion"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to cancel conversion."})
 			return
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE download_queue SET status='cancelled',updated_at=CURRENT_TIMESTAMP
 			WHERE request_id=? AND status NOT IN ('completed','failed','error','cancelled')`, req.id); err != nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to cancel download"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to cancel download."})
 			return
 		}
 		cancelledReqIDs = append(cancelledReqIDs, req.id)
@@ -1006,14 +1006,14 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 			WHERE id=?`, dl.id); err != nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to cancel download"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to cancel download."})
 			return
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE conversion_queue SET status='cancelled',updated_at=CURRENT_TIMESTAMP
 			WHERE download_id=? AND status IN ('pending','processing')`, dl.id); err != nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to cancel conversion"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to cancel conversion."})
 			return
 		}
 	}
@@ -1024,7 +1024,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 			WHERE id=?`, conv.id); err != nil {
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.WriteHeader(http.StatusInternalServerError)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to cancel conversion"})
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to cancel conversion."})
 			return
 		}
 	}
@@ -1034,7 +1034,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to update book monitoring"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to update book monitoring."})
 		return
 	}
 
@@ -1042,7 +1042,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if err := tx.QueryRowContext(ctx, `SELECT `+bookAvailabilitySQL+` FROM books b WHERE b.id=?`, id).Scan(&rawState); err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to read updated book state"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to read updated book state."})
 		return
 	}
 	today := time.Now().UTC().Format(time.DateOnly)
@@ -1051,7 +1051,7 @@ func (s *Server) handleCancelBook(w http.ResponseWriter, r *http.Request) {
 	if err := tx.Commit(); err != nil {
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "unable to save cancellation"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Unable to save cancellation."})
 		return
 	}
 

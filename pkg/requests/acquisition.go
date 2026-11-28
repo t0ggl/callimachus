@@ -21,10 +21,10 @@ import (
 )
 
 var (
-	errTransferFailed  = errors.New("download dispatch failed")
-	ErrReleaseNotFound = errors.New("could not find the requested download after refreshing search results; please try again from the updated list")
+	errTransferFailed  = errors.New("Download dispatch failed")
+	ErrReleaseNotFound = errors.New("Could not find the requested download after refreshing search results. Please try again from the updated list.")
 	// ErrDownloadActive indicates a manual download was requested while another download is already active.
-	ErrDownloadActive = errors.New("a download is already active")
+	ErrDownloadActive = errors.New("A download is already active for this book.")
 	errURLPattern     = regexp.MustCompile(`(?i)\bhttps?://[^\s"'<>]+`)
 	errSecretPattern  = regexp.MustCompile(`(?i)(api[_-]?key|token|secret|password|authorization)\s*[:=]\s*[^\s,;]+`)
 )
@@ -76,6 +76,7 @@ type Candidate struct {
 	Score     int                      `json:"score"`
 	Breakdown map[string]int           `json:"breakdown"`
 	Penalty   int                      `json:"penalty"`
+	Status    string                   `json:"status,omitempty"`
 }
 
 func (c Candidate) excludedCriteria() []string {
@@ -244,7 +245,12 @@ func (a *Acquisition) logEvent(ctx context.Context, id int64, kind, stage, messa
 }
 
 func (a *Acquisition) Candidates(ctx context.Context, id int64) ([]Candidate, error) {
-	rows, err := a.DB.QueryContext(ctx, `SELECT c.release_key,c.release_json,c.score_json,c.score,c.format,COALESCE(f.penalty,0) FROM acquisition_candidates c LEFT JOIN failed_releases f USING(release_key) WHERE request_id=? ORDER BY c.score+COALESCE(f.penalty,0) DESC,c.release_key`, id)
+	rows, err := a.DB.QueryContext(ctx, `SELECT c.release_key,c.release_json,c.score_json,c.score,c.format,COALESCE(f.penalty,0),COALESCE(q.status,'')
+		FROM acquisition_candidates c
+		LEFT JOIN failed_releases f USING(release_key)
+		LEFT JOIN download_queue q ON q.id = c.queue_id
+		WHERE c.request_id=?
+		ORDER BY c.score+COALESCE(f.penalty,0) DESC,c.release_key`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -253,7 +259,7 @@ func (a *Acquisition) Candidates(ctx context.Context, id int64) ([]Candidate, er
 	for rows.Next() {
 		var c Candidate
 		var release, score string
-		if err := rows.Scan(&c.Key, &release, &score, &c.Score, &c.Format, &c.Penalty); err != nil {
+		if err := rows.Scan(&c.Key, &release, &score, &c.Score, &c.Format, &c.Penalty, &c.Status); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(release), &c.Release); err != nil {

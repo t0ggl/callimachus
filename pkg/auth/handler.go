@@ -96,7 +96,7 @@ func writeError(w http.ResponseWriter, status int, msg string) {
 
 func (h *AuthHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 		return
 	}
 
@@ -107,7 +107,7 @@ func (h *AuthHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	if req.Password != "" {
 		if h.fallbackAuth == nil || !h.fallbackAuth.IsEnabled() {
-			writeError(w, http.StatusBadRequest, "password authentication is disabled")
+			writeError(w, http.StatusBadRequest, "Password authentication is disabled.")
 			return
 		}
 
@@ -115,15 +115,15 @@ func (h *AuthHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			if err == ErrInvalidPassword {
 				slog.InfoContext(r.Context(), "password login rejected")
-				writeError(w, http.StatusUnauthorized, "invalid credentials")
+				writeError(w, http.StatusUnauthorized, "Invalid credentials.")
 				return
 			}
 			if err == ErrFallbackDisabled {
-				writeError(w, http.StatusBadRequest, "password authentication is disabled")
+				writeError(w, http.StatusBadRequest, "Password authentication is disabled.")
 				return
 			}
 			slog.ErrorContext(r.Context(), "password login failed")
-			writeError(w, http.StatusInternalServerError, "authentication failed")
+			writeError(w, http.StatusInternalServerError, "Authentication failed.")
 			return
 		}
 
@@ -144,7 +144,7 @@ func (h *AuthHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeError(w, http.StatusBadRequest, "password is required")
+	writeError(w, http.StatusBadRequest, "Password is required.")
 }
 
 // IsSafeRedirectTarget reports whether target is a safe relative application path
@@ -157,19 +157,19 @@ func IsSafeRedirectTarget(target string) bool {
 
 func (h *AuthHandler) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 	if h.oidcClient == nil {
-		writeError(w, http.StatusBadRequest, "OIDC authentication is not configured")
+		writeError(w, http.StatusBadRequest, "OIDC authentication is not configured.")
 		return
 	}
 
 	verifier, challenge, err := GeneratePKCE()
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate PKCE challenge")
+		writeError(w, http.StatusInternalServerError, "Failed to generate PKCE challenge.")
 		return
 	}
 
 	stateBytes := make([]byte, 16)
 	if _, err := rand.Read(stateBytes); err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate state")
+		writeError(w, http.StatusInternalServerError, "Failed to generate state.")
 		return
 	}
 	state := hex.EncodeToString(stateBytes)
@@ -187,7 +187,7 @@ func (h *AuthHandler) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 
 	authURL, err := h.oidcClient.AuthCodeURL(state, challenge)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to generate authorization URL")
+		writeError(w, http.StatusInternalServerError, "Failed to generate authorization URL.")
 		return
 	}
 
@@ -197,7 +197,7 @@ func (h *AuthHandler) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	if h.oidcClient == nil {
-		writeError(w, http.StatusBadRequest, "OIDC authentication is not configured")
+		writeError(w, http.StatusBadRequest, "OIDC authentication is not configured.")
 		return
 	}
 
@@ -215,21 +215,21 @@ func (h *AuthHandler) handleOIDCCallback(w http.ResponseWriter, r *http.Request)
 	code := r.URL.Query().Get("code")
 	state := r.URL.Query().Get("state")
 	if code == "" || state == "" {
-		writeError(w, http.StatusBadRequest, "missing code or state in callback")
+		writeError(w, http.StatusBadRequest, "Missing code or state in callback.")
 		return
 	}
 
 	stateData, ok := h.oidcClient.StateStore().GetAndRemove(state)
 	if !ok {
 		slog.WarnContext(r.Context(), "OIDC callback rejected", "reason", "invalid or expired state")
-		writeError(w, http.StatusBadRequest, "invalid or expired state")
+		writeError(w, http.StatusBadRequest, "Invalid or expired state.")
 		return
 	}
 
 	tokenResp, err := h.oidcClient.Exchange(r.Context(), code, stateData.CodeVerifier)
 	if err != nil {
 		slog.WarnContext(r.Context(), "OIDC token exchange failed")
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("token exchange failed: %v", err))
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("Token exchange failed: %v", err))
 		return
 	}
 
@@ -238,26 +238,26 @@ func (h *AuthHandler) handleOIDCCallback(w http.ResponseWriter, r *http.Request)
 		tokenToVerify = tokenResp.AccessToken
 	}
 	if tokenToVerify == "" {
-		writeError(w, http.StatusBadRequest, "token response contained neither id_token nor access_token")
+		writeError(w, http.StatusBadRequest, "Token response contained neither id_token nor access_token.")
 		return
 	}
 
 	claims, err := h.oidcClient.VerifyToken(r.Context(), tokenToVerify)
 	if err != nil {
 		slog.WarnContext(r.Context(), "OIDC token verification failed")
-		writeError(w, http.StatusUnauthorized, fmt.Sprintf("token verification failed: %v", err))
+		writeError(w, http.StatusUnauthorized, fmt.Sprintf("Token verification failed: %v", err))
 		return
 	}
 
 	user, err := h.oidcClient.ProvisionUser(r.Context(), h.db, claims)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to provision user: %v", err))
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to provision user: %v", err))
 		return
 	}
 
 	sess, err := h.sessionMgr.CreateSession(user.ID, user.Username, user.Role)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, fmt.Sprintf("failed to create session: %v", err))
+		writeError(w, http.StatusInternalServerError, fmt.Sprintf("Failed to create session: %v", err))
 		return
 	}
 
@@ -275,7 +275,7 @@ func (h *AuthHandler) handleOIDCCallback(w http.ResponseWriter, r *http.Request)
 
 func (h *AuthHandler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 		return
 	}
 
@@ -291,7 +291,7 @@ func (h *AuthHandler) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (h *AuthHandler) handleMe(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
+		writeError(w, http.StatusMethodNotAllowed, "Method not allowed.")
 		return
 	}
 
@@ -329,7 +329,7 @@ func (h *AuthHandler) handleMe(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if user == nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
+		writeError(w, http.StatusUnauthorized, "Unauthorized.")
 		return
 	}
 
