@@ -73,15 +73,15 @@ type RequestFilter struct {
 
 // Error definitions
 var (
-	ErrNotFound          = errors.New("request not found")
-	ErrForbidden         = errors.New("forbidden")
-	ErrUnauthorized      = errors.New("unauthorized")
-	ErrQuotaExceeded     = errors.New("request quota exceeded")
-	ErrInvalidTransition = errors.New("invalid state transition")
-	ErrInvalidStatus     = errors.New("invalid request status")
-	ErrInvalidFormat     = errors.New("invalid request format")
-	ErrInvalidInput      = errors.New("invalid request input")
-	ErrDuplicateRequest  = errors.New("request already exists")
+	ErrNotFound          = errors.New("Request not found.")
+	ErrForbidden         = errors.New("Forbidden.")
+	ErrUnauthorized      = errors.New("Unauthorized.")
+	ErrQuotaExceeded     = errors.New("Request quota exceeded")
+	ErrInvalidTransition = errors.New("Invalid state transition")
+	ErrInvalidStatus     = errors.New("Invalid request status")
+	ErrInvalidFormat     = errors.New("Invalid request format")
+	ErrInvalidInput      = errors.New("Invalid request input")
+	ErrDuplicateRequest  = errors.New("Request already exists")
 )
 
 // validTransitions defines permissible state transitions for book requests.

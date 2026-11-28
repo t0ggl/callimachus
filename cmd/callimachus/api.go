@@ -769,13 +769,13 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleSettingsMethodNotAllowed(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusMethodNotAllowed)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": "method not allowed"})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": "Method not allowed."})
 }
 
 func (s *Server) handleSettingsNotFound(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusNotFound)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": "api endpoint not found"})
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": "API endpoint not found."})
 }
 
 func hasForbiddenAuthSettingKeys(raw map[string]json.RawMessage) bool {
@@ -799,13 +799,13 @@ func (s *Server) handleRejectSettingsPost(w http.ResponseWriter, r *http.Request
 	if len(body) > 0 && json.Unmarshal(body, &raw) == nil && hasForbiddenAuthSettingKeys(raw) {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "authentication and OIDC settings are configured exclusively via environment variables and cannot be modified via HTTP",
+			"error": "Authentication and OIDC settings are configured exclusively via environment variables and cannot be modified via HTTP.",
 		})
 		return
 	}
 	w.WriteHeader(http.StatusMethodNotAllowed)
 	_ = json.NewEncoder(w).Encode(map[string]string{
-		"error": "POST /api/settings is not supported; use PUT /api/settings for non-authentication settings",
+		"error": "POST /api/settings is not supported. Use PUT /api/settings for non-authentication settings.",
 	})
 }
 
@@ -814,27 +814,27 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	if s.db == nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "database unavailable"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Database unavailable."})
 		return
 	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "failed to read request body"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Failed to read request body."})
 		return
 	}
 
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(body, &raw); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid JSON request body"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON request body."})
 		return
 	}
 	if hasForbiddenAuthSettingKeys(raw) {
 		w.WriteHeader(http.StatusBadRequest)
 		_ = json.NewEncoder(w).Encode(map[string]string{
-			"error": "authentication and OIDC settings are configured exclusively via environment variables and cannot be modified via HTTP",
+			"error": "Authentication and OIDC settings are configured exclusively via environment variables and cannot be modified via HTTP.",
 		})
 		return
 	}
@@ -842,7 +842,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var req APISettingsUpdateRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		w.WriteHeader(http.StatusBadRequest)
-		_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid JSON request body"})
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid JSON request body."})
 		return
 	}
 
@@ -859,7 +859,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			var value string
 			if err := json.Unmarshal(rawVal, &value); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
-				_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid metadata value for " + key})
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid metadata value for " + key + "."})
 				return
 			}
 			updates[key] = value
@@ -871,7 +871,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 				var value string
 				if err := json.Unmarshal(rawVal, &value); err != nil {
 					w.WriteHeader(http.StatusBadRequest)
-					_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid metadata value for " + key})
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "Invalid metadata value for " + key + "."})
 					return
 				}
 				updates[key] = value
@@ -939,7 +939,7 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 			if _, _, overridden := config.LookupEnvForSetting(config.KeyMaxEbookSizeMB); !overridden {
 				if *size < 0 || *size%(1024*1024) != 0 {
 					w.WriteHeader(http.StatusBadRequest)
-					_ = json.NewEncoder(w).Encode(map[string]string{"error": "maxEbookSizeBytes must be a non-negative whole number of MB (1048576 bytes)"})
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "Maximum eBook size must be a non-negative whole number of MB (1048576 bytes)."})
 					return
 				}
 				updates[config.KeyMaxEbookSizeMB] = strconv.FormatInt(*size/(1024*1024), 10)
@@ -1014,7 +1014,7 @@ func (s *Server) handleEventsSSE(w http.ResponseWriter, r *http.Request) {
 		if !authenticated {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"error":"unauthorized"}`))
+			_, _ = w.Write([]byte(`{"error":"Unauthorized."}`))
 			return
 		}
 	}

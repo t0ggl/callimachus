@@ -30,7 +30,7 @@ func parseDeleteFilesOption(w http.ResponseWriter, r *http.Request) (bool, bool)
 	if raw := strings.TrimSpace(r.URL.Query().Get("deleteFiles")); raw != "" {
 		val, err := strconv.ParseBool(raw)
 		if err != nil {
-			http.Error(w, "deleteFiles must be a boolean", http.StatusBadRequest)
+			http.Error(w, "Invalid deleteFiles value", http.StatusBadRequest)
 			return false, false
 		}
 		return val, true
@@ -67,7 +67,7 @@ func (s *Server) handleDeleteBook(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimSpace(r.PathValue("id"))
 	if id == "" || strings.Contains(id, "/") {
-		http.Error(w, "Invalid book id", http.StatusBadRequest)
+		http.Error(w, "Invalid book ID", http.StatusBadRequest)
 		return
 	}
 	deleteFiles, ok := parseDeleteFilesOption(w, r)

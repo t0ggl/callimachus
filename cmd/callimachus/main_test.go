@@ -54,8 +54,8 @@ func assertUnauthorizedJSON(t *testing.T, resp *http.Response, endpoint string) 
 	if err := json.NewDecoder(resp.Body).Decode(&errMap); err != nil {
 		t.Fatalf("decode 401 JSON for %s: %v", endpoint, err)
 	}
-	if errMap["error"] != "unauthorized" {
-		t.Errorf("expected error='unauthorized' for %s, got %q", endpoint, errMap["error"])
+	if errMap["error"] != "Unauthorized." {
+		t.Errorf("expected error='Unauthorized.' for %s, got %q", endpoint, errMap["error"])
 	}
 }
 

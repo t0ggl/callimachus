@@ -136,3 +136,70 @@ it('updates the candidate list and shows a meaningful error when a download expi
   expect(screen.getByText('Dune EPUB Fresh')).toBeInTheDocument();
   expect(screen.queryByText('Dune EPUB')).not.toBeInTheDocument();
 });
+
+it('transitions the clicked release to Starting then Queued and disables other Download buttons', async () => {
+  const second = {
+    ...candidate,
+    key: '2:other',
+    release: { title: 'Dune EPUB Alt', size: 2097152, seeders: 40 },
+    score: 20,
+    penalty: 0,
+  };
+  let finishDownload!: (response: Response) => void;
+  const pendingDownload = new Promise<Response>((resolve) => {
+    finishDownload = resolve;
+  });
+  const fetcher = vi.fn(async (url: string) => {
+    if (url === '/api/requests/7/candidates') {
+      return Response.json([candidate, second]);
+    }
+    if (url === '/api/requests/7/download') {
+      return pendingDownload;
+    }
+    throw new Error(`Unexpected fetch ${url}`);
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const user = userEvent.setup({ delay: null });
+
+  render(<ManualSearch requestId="7" onClose={vi.fn()} />);
+  const buttons = await screen.findAllByRole('button', { name: 'Download' });
+  expect(buttons).toHaveLength(2);
+
+  await user.click(buttons[0]);
+  expect(screen.getByRole('button', { name: 'Starting…' })).toBeDisabled();
+  expect(screen.queryByText('Loading download options…')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+
+  await act(async () => {
+    finishDownload(Response.json([{ ...candidate, status: 'queued' }, second]));
+  });
+
+  expect(await screen.findByRole('button', { name: 'Queued' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'A download is currently active for this book.',
+  );
+});
+
+it('shows Downloading state when opening Download Options with an active download', async () => {
+  const second = {
+    ...candidate,
+    key: '2:other',
+    release: { title: 'Dune EPUB Alt', size: 2097152, seeders: 40 },
+    score: 20,
+    penalty: 0,
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(
+      Response.json([{ ...candidate, status: 'downloading' }, second]),
+    ),
+  );
+
+  render(<ManualSearch requestId="7" onClose={vi.fn()} />);
+  expect(await screen.findByRole('button', { name: 'Downloading' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Download' })).toBeDisabled();
+  expect(screen.getByRole('status')).toHaveTextContent(
+    'A download is currently active for this book.',
+  );
+});

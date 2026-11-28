@@ -73,7 +73,7 @@ func (s *Server) handleSearchBookCovers(w http.ResponseWriter, r *http.Request) 
 	}
 	bookID := strings.TrimSpace(r.PathValue("id"))
 	if bookID == "" {
-		http.Error(w, "Invalid book id.", http.StatusBadRequest)
+		http.Error(w, "Invalid book ID.", http.StatusBadRequest)
 		return
 	}
 
@@ -177,7 +177,7 @@ func (s *Server) handleSelectBookCover(w http.ResponseWriter, r *http.Request) {
 	}
 	bookID := strings.TrimSpace(r.PathValue("id"))
 	if bookID == "" {
-		http.Error(w, "Invalid book id.", http.StatusBadRequest)
+		http.Error(w, "Invalid book ID.", http.StatusBadRequest)
 		return
 	}
 
