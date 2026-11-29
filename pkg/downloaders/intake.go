@@ -313,6 +313,9 @@ func (m *IntakeMonitor) identify(ctx context.Context, dir, working, key string, 
 		if err != nil {
 			return book, err
 		}
+		if strings.EqualFold(filepath.Ext(working), ".mp4") && probe.HasVideoStream {
+			return book, errors.New("mp4 file contains a video stream and is not an audiobook")
+		}
 		book.Title = cmp.Or(probe.Album, book.Title)
 		if single {
 			book.Title = cmp.Or(probe.Album, probe.Title, book.Title)
