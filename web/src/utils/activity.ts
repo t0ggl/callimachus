@@ -66,12 +66,13 @@ export function activityItems({ conversionJobs, downloads, logs, requests = [] }
     const previous = items.get(id);
     if (previous?.downloadId || (previous?.request?.status === 'searching' && dl.status === 'error')) continue;
     if (dl.editionId && dl.requestId && !items.has(dl.editionId)) downloadKeys.set(dl.editionId, id);
+    const importFailed = dl.status === 'error' && (dl.progressPercent >= 100 || previous?.stage === 'importing');
     items.set(id, {
       ...previous, id, title: previous?.title || dl.title, bookId: previous?.bookId || dl.bookId,
       format: previous?.format || (dl.category === 'callimachus-ebooks' ? 'eBook' : 'Audiobook'),
       phase: dl.status === 'error' ? 'Failed' : dl.status.charAt(0).toUpperCase() + dl.status.slice(1),
-      stage: dl.status === 'completed' ? 'available' : dl.status === 'importing' ? 'importing' : dl.status === 'queued' && !dl.requestId ? 'queued' : 'downloading',
-      detail: dl.status === 'importing' ? 'Organizing / Tagging' : undefined,
+      stage: dl.status === 'completed' ? 'available' : (dl.status === 'importing' || importFailed) ? 'importing' : dl.status === 'queued' && !dl.requestId ? 'queued' : 'downloading',
+      detail: dl.status === 'importing' ? 'Organizing / Tagging' : importFailed ? 'Import failed' : undefined,
       progress: dl.status === 'completed' ? 100 : dl.status === 'importing' ? 90 : percent(dl.progressPercent) * 0.5,
       eta: dl.etaSeconds, speed: dl.downloadSpeedBps > 0 ? `${(dl.downloadSpeedBps / 1048576).toFixed(1)} MB/s` : undefined,
       error: dl.errorMessage, downloadId: dl.id,

@@ -18,6 +18,7 @@ var ErrMissingMP3Playlist = errors.New("single-file MP3 audiobook is missing a p
 // AudioExtensions contains supported audio file extensions in lowercase.
 var AudioExtensions = map[string]bool{
 	".mp3":  true,
+	".mp4":  true,
 	".m4a":  true,
 	".m4b":  true,
 	".aac":  true,

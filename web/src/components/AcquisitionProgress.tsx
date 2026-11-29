@@ -149,14 +149,17 @@ export function AcquisitionProgress({
         </p>
       )}
       <ol aria-label="Acquisition stages" className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
-        {stages.map((step, index) => <li key={step.id} aria-current={index === current ? 'step' : undefined}
-          className={`space-y-1.5 text-xs ${index === current ? 'font-semibold text-blue-200' : index < current ? 'text-zinc-300' : 'text-zinc-400'}`}>
-          <span aria-hidden="true" className="flex items-center gap-1.5">
-            <span className={`size-2.5 shrink-0 rounded-full border ${index === current ? 'border-blue-400 bg-blue-400' : index < current ? 'border-emerald-400 bg-emerald-400' : 'border-zinc-500'}`} />
-            {index < stages.length - 1 && <span className={`h-0.5 flex-1 rounded-full ${index < current ? 'bg-emerald-400' : 'bg-zinc-700'}`} />}
-          </span>
-          <span>{step.label}</span>
-        </li>)}
+        {stages.map((step, index) => {
+          const isFailedCurrent = index === current && item.phase === 'Failed';
+          return <li key={step.id} aria-current={index === current ? 'step' : undefined}
+            className={`space-y-1.5 text-xs ${isFailedCurrent ? 'font-semibold text-red-300' : index === current ? 'font-semibold text-blue-200' : index < current ? 'text-zinc-300' : 'text-zinc-400'}`}>
+            <span aria-hidden="true" className="flex items-center gap-1.5">
+              <span className={`size-2.5 shrink-0 rounded-full border ${isFailedCurrent ? 'border-red-400 bg-red-400' : index === current ? 'border-blue-400 bg-blue-400' : index < current ? 'border-emerald-400 bg-emerald-400' : 'border-zinc-500'}`} />
+              {index < stages.length - 1 && <span className={`h-0.5 flex-1 rounded-full ${index < current ? 'bg-emerald-400' : 'bg-zinc-700'}`} />}
+            </span>
+            <span>{step.label}</span>
+          </li>;
+        })}
       </ol>
       {item.progress !== undefined && <p className="text-xs tabular-nums text-zinc-300">
         {item.detail ? `${item.detail} · ` : ''}{item.progress.toFixed(1)}% overall

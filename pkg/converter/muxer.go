@@ -25,6 +25,7 @@ type MuxInput struct {
 	CoverImage   string // Path to cover image to embed as attached_pic
 	OutputFile   string // Destination .m4b path
 	Metadata     AudioMetadata
+	CopyAudio    bool // Stream-copy audio without transcoding when source codecs are M4B-compatible
 }
 
 // Muxer wraps FFmpeg execution and argument building.
@@ -100,8 +101,12 @@ func BuildFFmpegArgs(cfg MuxerConfig, input MuxInput, concatListPath string) []s
 	}
 
 	// A single M4B only needs tagging/remuxing; never alter its audio.
+	// When CopyAudio is set (all sources share an M4B-native codec with uniform stream params),
+	// stream-copy directly into the M4B container without re-encoding.
 	if isM4BPassthrough(input.AudioFiles) {
 		args = append(args, "-c:a", "copy", "-map_chapters", "0")
+	} else if input.CopyAudio {
+		args = append(args, "-c:a", "copy")
 	} else {
 		args = append(args, "-c:a", "aac", "-b:a", "128k")
 		if cfg.SampleRate > 0 {
@@ -329,4 +334,38 @@ func (m *Muxer) Mux(ctx context.Context, input MuxInput, totalDurationMs float64
 // isM4BPassthrough excludes multipart inputs, which still need conversion.
 func isM4BPassthrough(files []string) bool {
 	return len(files) == 1 && strings.EqualFold(filepath.Ext(files[0]), ".m4b")
+}
+
+// isM4BCompatibleCodec reports whether the probed audio codec can be stream-copied
+// directly into an M4B (MP4 audiobook) container without transcoding.
+func isM4BCompatibleCodec(codec string) bool {
+	switch strings.ToLower(strings.TrimSpace(codec)) {
+	case "aac", "alac":
+		return true
+	default:
+		return false
+	}
+}
+
+// CanCopyAudioForM4B reports whether FFmpeg can stream-copy the probed audio tracks
+// directly into an M4B container without re-encoding.
+func CanCopyAudioForM4B(cfg MuxerConfig, probes []*AudioProbe) bool {
+	if len(probes) == 0 || cfg.SampleRate > 0 || cfg.Channels > 0 {
+		return false
+	}
+	first := probes[0]
+	if first == nil || !isM4BCompatibleCodec(first.CodecFormat) {
+		return false
+	}
+	for _, p := range probes[1:] {
+		if p == nil || !isM4BCompatibleCodec(p.CodecFormat) {
+			return false
+		}
+		if !strings.EqualFold(p.CodecFormat, first.CodecFormat) ||
+			p.SampleRate != first.SampleRate ||
+			p.Channels != first.Channels {
+			return false
+		}
+	}
+	return true
 }

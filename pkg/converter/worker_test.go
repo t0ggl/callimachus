@@ -519,3 +519,104 @@ func TestWorkerStopsCancelledConversion(t *testing.T) {
 		t.Fatalf("cancelled output was published: %v", err)
 	}
 }
+
+func TestWorker_MultipartMP4StreamCopy(t *testing.T) {
+	q, _ := setupTestQueueDB(t)
+	ctx := context.Background()
+
+	dir := t.TempDir()
+	sourceDir := filepath.Join(dir, "Andy.Weir.2020.The.Martian")
+	if err := os.MkdirAll(sourceDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"0001 Chapter 1.mp4", "0002 Chapter 2.mp4"} {
+		if err := os.WriteFile(filepath.Join(sourceDir, name), []byte("aac mp4"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	runner := NewMockRunner()
+	runner.RegisterHandler("ffprobe", func(_ context.Context, opt RunOptions) error {
+		// Include an attached_pic cover stream to ensure cover art is not rejected as video.
+		_, err := io.WriteString(opt.Stdout, `{
+			"streams": [
+				{"codec_type":"audio","codec_name":"aac","sample_rate":"44100","channels":2,"duration":"15.0"},
+				{"codec_type":"video","codec_name":"mjpeg","disposition":{"attached_pic":1}}
+			],
+			"format": {"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"15.0"}
+		}`)
+		return err
+	})
+	var capturedArgs string
+	runner.RegisterHandler("ffmpeg", func(_ context.Context, opt RunOptions) error {
+		capturedArgs = strings.Join(opt.Args, " ")
+		return os.WriteFile(opt.Args[len(opt.Args)-1], []byte("stream-copied m4b"), 0644)
+	})
+
+	var stages []string
+	worker := NewWorker(q, runner, WorkerConfig{
+		WorkerID:      "mp4-copy-worker",
+		WorkDir:       filepath.Join(dir, "work"),
+		OnStageChange: func(stage string, _ float64) { stages = append(stages, stage) },
+	})
+
+	target := filepath.Join(dir, "Synthetic Author One", "Synthetic Book Alpha", "Synthetic Book Alpha - Synthetic Author One.m4b")
+	item, err := q.Enqueue(ctx, "synth-ed-1", sourceDir, target, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.RunOnce(ctx); err != nil {
+		t.Fatalf("RunOnce failed: %v", err)
+	}
+	if !strings.Contains(capturedArgs, "-f concat") || !strings.Contains(capturedArgs, "-c:a copy") {
+		t.Fatalf("expected concat stream copy, got: %s", capturedArgs)
+	}
+	if strings.Contains(capturedArgs, "-b:a") {
+		t.Fatalf("expected no transcoding flags, got: %s", capturedArgs)
+	}
+	if slices.Contains(stages, StageConverting) {
+		t.Fatalf("stream-copy job should not enter StageConverting: %v", stages)
+	}
+	got, err := q.GetJob(ctx, item.ID)
+	if err != nil || got.Status != StatusCompleted {
+		t.Fatalf("job not completed: %+v %v", got, err)
+	}
+}
+
+func TestWorker_RejectsVideoMP4(t *testing.T) {
+	q, _ := setupTestQueueDB(t)
+	ctx := context.Background()
+
+	dir := t.TempDir()
+	sourceDir := filepath.Join(dir, "video-release")
+	if err := os.MkdirAll(sourceDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sourceDir, "movie.mp4"), []byte("video"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	runner := NewMockRunner()
+	runner.RegisterHandler("ffprobe", func(_ context.Context, opt RunOptions) error {
+		_, err := io.WriteString(opt.Stdout, `{
+			"streams": [
+				{"codec_type":"video","codec_name":"h264","disposition":{"attached_pic":0}},
+				{"codec_type":"audio","codec_name":"aac","sample_rate":"48000","channels":2,"duration":"120.0"}
+			],
+			"format": {"format_name":"mov,mp4,m4a,3gp,3g2,mj2","duration":"120.0"}
+		}`)
+		return err
+	})
+
+	worker := NewWorker(q, runner, WorkerConfig{
+		WorkerID: "video-reject-worker",
+		WorkDir:  filepath.Join(dir, "work"),
+	})
+	target := filepath.Join(dir, "out.m4b")
+	if _, err := q.Enqueue(ctx, "synth-ed-1", sourceDir, target, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := worker.RunOnce(ctx); err == nil || !strings.Contains(err.Error(), "video stream") {
+		t.Fatalf("expected video stream error, got: %v", err)
+	}
+}

@@ -227,3 +227,88 @@ func TestMuxer_MuxExecutionWithProgress(t *testing.T) {
 		t.Errorf("output file does not exist: %v", err)
 	}
 }
+
+func TestMuxer_CanCopyAudioForM4B(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name   string
+		cfg    MuxerConfig
+		probes []*AudioProbe
+		want   bool
+	}{
+		{
+			name: "uniform aac multipart",
+			probes: []*AudioProbe{
+				{CodecFormat: "aac", SampleRate: 44100, Channels: 2},
+				{CodecFormat: "AAC", SampleRate: 44100, Channels: 2},
+			},
+			want: true,
+		},
+		{
+			name:   "single alac",
+			probes: []*AudioProbe{{CodecFormat: "alac", SampleRate: 44100, Channels: 2}},
+			want:   true,
+		},
+		{
+			name:   "mp3 requires transcode",
+			probes: []*AudioProbe{{CodecFormat: "mp3", SampleRate: 44100, Channels: 2}},
+			want:   false,
+		},
+		{
+			name: "mismatched sample rate requires transcode",
+			probes: []*AudioProbe{
+				{CodecFormat: "aac", SampleRate: 44100, Channels: 2},
+				{CodecFormat: "aac", SampleRate: 22050, Channels: 2},
+			},
+			want: false,
+		},
+		{
+			name: "mismatched channels requires transcode",
+			probes: []*AudioProbe{
+				{CodecFormat: "aac", SampleRate: 44100, Channels: 1},
+				{CodecFormat: "aac", SampleRate: 44100, Channels: 2},
+			},
+			want: false,
+		},
+		{
+			name:   "explicit sample rate override requires transcode",
+			cfg:    MuxerConfig{SampleRate: 22050},
+			probes: []*AudioProbe{{CodecFormat: "aac", SampleRate: 44100, Channels: 2}},
+			want:   false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := CanCopyAudioForM4B(tc.cfg, tc.probes); got != tc.want {
+				t.Fatalf("CanCopyAudioForM4B() = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestMuxer_BuildFFmpegArgs_CopyAudioMultiPart(t *testing.T) {
+	t.Parallel()
+	input := MuxInput{
+		AudioFiles:   []string{"/tmp/0001.mp4", "/tmp/0002.mp4"},
+		MetadataFile: "/tmp/metadata.txt",
+		OutputFile:   "/tmp/out.m4b",
+		CopyAudio:    true,
+	}
+	args := BuildFFmpegArgs(MuxerConfig{}, input, "/tmp/concat_list.txt")
+	argsStr := strings.Join(args, " ")
+	if !strings.Contains(argsStr, "-f concat -safe 0 -i /tmp/concat_list.txt") {
+		t.Fatalf("missing concat flags: %s", argsStr)
+	}
+	if !strings.Contains(argsStr, "-c:a copy") {
+		t.Fatalf("expected stream copy (-c:a copy): %s", argsStr)
+	}
+	if strings.Contains(argsStr, "-b:a") {
+		t.Fatalf("unexpected bitrate flag during stream copy: %s", argsStr)
+	}
+	if !strings.Contains(argsStr, "-map_metadata 1 -map_chapters 1") {
+		t.Fatalf("expected chapter metadata mapping: %s", argsStr)
+	}
+	if strings.Contains(argsStr, "-map_chapters 0") {
+		t.Fatalf("unexpected passthrough chapter mapping on multipart concat: %s", argsStr)
+	}
+}

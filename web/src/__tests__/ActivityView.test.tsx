@@ -683,3 +683,33 @@ it('shows full book actions alongside acquisition progress when opening a book f
   await user.click(within(menu).getByRole('menuitem', { name: 'Show Download Options' }));
   expect(await screen.findByRole('dialog', { name: 'Download Options' })).toBeInTheDocument();
 });
+
+it('shows download completed and failure at Importing when a completed download fails import', async () => {
+  const user = userEvent.setup({ delay: null });
+  const fetchMock = vi.fn(async (url: string) => {
+    if (url === '/api/books?id=book') return Response.json([]);
+    throw new Error(`Unexpected fetch ${url}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  render(
+    <ActivityView
+      {...base}
+      requests={[{ ...audio, id: '67', title: 'The Martian', author: 'Andy Weir', status: 'error', stage: 'importing' }]}
+      downloads={[{
+        ...testDownloads[0],
+        id: 'dl-martian',
+        requestId: '67',
+        title: 'Andy.Weir.2020.The.Martian',
+        status: 'error',
+        progressPercent: 100,
+        errorMessage: 'Completed download contained no supported ebook or audio files (found: .rar)',
+      }]}
+    />,
+  );
+  expect(screen.getByText(/Failed · Import failed/)).toBeInTheDocument();
+  expect(screen.getByRole('alert')).toHaveTextContent('found: .rar');
+  await user.click(screen.getByRole('button', { name: /The Martian/ }));
+  const dialog = await screen.findByRole('dialog', { name: 'Details for The Martian' });
+  const stageList = within(dialog).getByRole('list', { name: 'Acquisition stages' });
+  expect(within(stageList).getByText('Importing').parentElement).toHaveAttribute('aria-current', 'step');
+});

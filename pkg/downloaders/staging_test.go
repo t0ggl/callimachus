@@ -990,3 +990,171 @@ func TestStagingMonitor_TorrentHardlinksAndUsenetMoves(t *testing.T) {
 		t.Fatalf("second PollOnce: %v", err)
 	}
 }
+
+func TestStagingMonitor_MultiPartMP4_DispatchesToConverterAndIgnoresUnmatchedMovies(t *testing.T) {
+	t.Parallel()
+	db := setupTestDB(t)
+	ctx := context.Background()
+	completedRoot, libraryRoot := t.TempDir(), t.TempDir()
+
+	// Matched audiobook release containing .mp4 chapters
+	martianDir := filepath.Join(completedRoot, "Andy.Weir.2020.The.Martian")
+	if err := os.MkdirAll(martianDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"0001 Andy Weir (2020) The Martian.mp4", "0002 Andy Weir (2020) The Martian.mp4"} {
+		if err := os.WriteFile(filepath.Join(martianDir, name), []byte("aac mp4"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Unmatched Movies folder with .mp4 video must be ignored
+	moviesDir := filepath.Join(completedRoot, "Movies")
+	if err := os.MkdirAll(moviesDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(moviesDir, "Some.Movie.2024.mp4"), []byte("video"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users (id, username, email, role) VALUES ('u1', 'reader', 'reader@example.com', 'requester');
+		INSERT INTO book_requests (id, user_id, title, author, format, status) VALUES (1, 'u1', 'The Martian', 'Andy Weir', 'm4b', 'downloading');
+		INSERT INTO download_queue (id, request_id, download_client_task_id, title, protocol, status, progress_percent)
+		VALUES ('dq-martian-mp4', 1, 'task-mp4', 'Andy.Weir.2020.The.Martian', 'usenet', 'queued', 0.0);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	sm := downloaders.NewStagingMonitor(downloaders.StagingConfig{
+		DB:            db,
+		Catalog:       catalog.New(db),
+		Converter:     converter.NewQueue(db),
+		LibraryRoot:   libraryRoot,
+		CompletedRoot: completedRoot,
+	})
+	if err := sm.PollOnce(ctx); err != nil {
+		t.Fatalf("PollOnce failed: %v", err)
+	}
+
+	var status string
+	var progress float64
+	if err := db.QueryRowContext(ctx, `SELECT status, progress_percent FROM download_queue WHERE id = 'dq-martian-mp4'`).Scan(&status, &progress); err != nil {
+		t.Fatal(err)
+	}
+	if status != "converting" || progress != 100.0 {
+		t.Fatalf("download_queue = (%q, %.1f), want (converting, 100.0)", status, progress)
+	}
+
+	// Unmatched Movies folder must not create a download_queue row
+	var totalDownloads int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM download_queue`).Scan(&totalDownloads); err != nil || totalDownloads != 1 {
+		t.Fatalf("download_queue count = %d (err=%v), want 1", totalDownloads, err)
+	}
+
+	var convCount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM conversion_queue WHERE download_id = 'dq-martian-mp4'`).Scan(&convCount); err != nil || convCount != 1 {
+		t.Fatalf("conversion_queue count = %d (err=%v), want 1", convCount, err)
+	}
+
+	var completedEvent string
+	if err := db.QueryRowContext(ctx, `SELECT message FROM request_events WHERE request_id = 1 AND kind = 'download_completed'`).Scan(&completedEvent); err != nil {
+		t.Fatalf("missing download_completed event: %v", err)
+	}
+}
+
+func TestStagingMonitor_MatchedDownloadWithUnsupportedFilesFailsAtImport(t *testing.T) {
+	t.Parallel()
+	db := setupTestDB(t)
+	ctx := context.Background()
+	completedRoot, libraryRoot := t.TempDir(), t.TempDir()
+
+	releaseDir := filepath.Join(completedRoot, "Andy.Weir.The.Martian.RAR")
+	if err := os.MkdirAll(releaseDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(releaseDir, "archive.rar"), []byte("packed"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users (id, username, email, role) VALUES ('u1', 'reader', 'reader@example.com', 'requester');
+		INSERT INTO book_requests (id, user_id, title, author, format, status) VALUES (1, 'u1', 'The Martian', 'Andy Weir', 'm4b', 'downloading');
+		INSERT INTO download_queue (id, request_id, download_client_task_id, title, protocol, status, progress_percent)
+		VALUES ('dq-unsupported', 1, 'task-rar', 'Andy.Weir.The.Martian.RAR', 'usenet', 'queued', 0.0);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	sm := downloaders.NewStagingMonitor(downloaders.StagingConfig{
+		DB:            db,
+		Catalog:       catalog.New(db),
+		Converter:     converter.NewQueue(db),
+		LibraryRoot:   libraryRoot,
+		CompletedRoot: completedRoot,
+	})
+	if err := sm.PollOnce(ctx); err != nil {
+		t.Fatalf("PollOnce failed: %v", err)
+	}
+
+	var status, errMsg string
+	var progress float64
+	if err := db.QueryRowContext(ctx, `SELECT status, progress_percent, COALESCE(error_message, '') FROM download_queue WHERE id = 'dq-unsupported'`).Scan(&status, &progress, &errMsg); err != nil {
+		t.Fatal(err)
+	}
+	if status != "failed" || progress != 100.0 {
+		t.Fatalf("download_queue = (%q, %.1f), want (failed, 100.0)", status, progress)
+	}
+	if !strings.Contains(errMsg, ".rar") {
+		t.Fatalf("error_message = %q, want mention of .rar", errMsg)
+	}
+
+	var completedCount int
+	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM request_events WHERE request_id = 1 AND kind = 'download_completed'`).Scan(&completedCount); err != nil || completedCount != 1 {
+		t.Fatalf("download_completed events = %d (err=%v), want 1", completedCount, err)
+	}
+}
+
+func TestStagingMonitor_NormalizedTitleMatch(t *testing.T) {
+	t.Parallel()
+	db := setupTestDB(t)
+	ctx := context.Background()
+	completedRoot, libraryRoot := t.TempDir(), t.TempDir()
+
+	// SABnzbd sanitized ':' out of the release title
+	sanitizedDir := filepath.Join(completedRoot, "Andy Weir The Martian 2020")
+	if err := os.MkdirAll(sanitizedDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sanitizedDir, "The Martian.m4b"), []byte("m4b"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := db.ExecContext(ctx, `
+		INSERT INTO users (id, username, email, role) VALUES ('u1', 'reader', 'reader@example.com', 'requester');
+		INSERT INTO book_requests (id, user_id, title, author, format, status) VALUES (1, 'u1', 'The Martian', 'Andy Weir', 'm4b', 'downloading');
+		INSERT INTO download_queue (id, request_id, download_client_task_id, title, protocol, status, progress_percent)
+		VALUES ('dq-sanitized', 1, 'task-sanitized', 'Andy Weir: The Martian (2020)', 'usenet', 'queued', 0.0);
+	`); err != nil {
+		t.Fatal(err)
+	}
+
+	sm := downloaders.NewStagingMonitor(downloaders.StagingConfig{
+		DB:            db,
+		Catalog:       catalog.New(db),
+		Converter:     converter.NewQueue(db),
+		LibraryRoot:   libraryRoot,
+		CompletedRoot: completedRoot,
+	})
+	if err := sm.PollOnce(ctx); err != nil {
+		t.Fatalf("PollOnce failed: %v", err)
+	}
+
+	var status string
+	if err := db.QueryRowContext(ctx, `SELECT status FROM download_queue WHERE id = 'dq-sanitized'`).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" {
+		t.Fatalf("status = %q, want completed", status)
+	}
+}

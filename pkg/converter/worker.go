@@ -218,6 +218,11 @@ func (w *Worker) ProcessJob(ctx context.Context, job *database.ConversionQueueIt
 	if err != nil {
 		return fmt.Errorf("probe audio files: %w", err)
 	}
+	for _, p := range probes {
+		if strings.EqualFold(filepath.Ext(p.FilePath), ".mp4") && p.HasVideoStream {
+			return fmt.Errorf("source file %s contains a video stream and is not an audiobook", filepath.Base(p.FilePath))
+		}
+	}
 
 	var totalDuration float64
 	for _, p := range probes {
@@ -228,7 +233,8 @@ func (w *Worker) ProcessJob(ctx context.Context, job *database.ConversionQueueIt
 	w.reportStage(ctx, job.ID, StagePreparing, 20.0)
 
 	// Step 2: Encoding / Chapter preparation
-	if !isM4BPassthrough(audioFiles) {
+	copyAudio := CanCopyAudioForM4B(w.muxer.cfg, probes)
+	if !isM4BPassthrough(audioFiles) && !copyAudio {
 		w.reportStage(ctx, job.ID, StageConverting, 25.0)
 	}
 
@@ -297,6 +303,7 @@ func (w *Worker) ProcessJob(ctx context.Context, job *database.ConversionQueueIt
 		CoverImage:   coverImage,
 		OutputFile:   tempOutputFile,
 		Metadata:     meta,
+		CopyAudio:    copyAudio,
 	}
 
 	progressCb := func(pct float64) {

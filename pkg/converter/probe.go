@@ -12,19 +12,20 @@ import (
 
 // AudioProbe encapsulates extracted technical audio properties and embedded metadata.
 type AudioProbe struct {
-	FilePath    string  `json:"file_path"`
-	Duration    float64 `json:"duration"`     // duration in seconds
-	Bitrate     int     `json:"bitrate"`      // bitrate in bits per second
-	SampleRate  int     `json:"sample_rate"`  // sample rate in Hz
-	Channels    int     `json:"channels"`     // channel count (1=mono, 2=stereo)
-	CodecFormat string  `json:"codec_format"` // codec name (e.g. "mp3", "aac")
-	Title       string  `json:"title,omitempty"`
-	Artist      string  `json:"artist,omitempty"`
-	Album       string  `json:"album,omitempty"`
-	Composer    string  `json:"composer,omitempty"` // Narrator
-	ASIN        string  `json:"asin,omitempty"`
-	AlbumArtist string  `json:"album_artist,omitempty"`
-	Date        string  `json:"date,omitempty"`
+	FilePath       string  `json:"file_path"`
+	Duration       float64 `json:"duration"`         // duration in seconds
+	Bitrate        int     `json:"bitrate"`          // bitrate in bits per second
+	SampleRate     int     `json:"sample_rate"`      // sample rate in Hz
+	Channels       int     `json:"channels"`         // channel count (1=mono, 2=stereo)
+	CodecFormat    string  `json:"codec_format"`     // codec name (e.g. "mp3", "aac")
+	HasVideoStream bool    `json:"has_video_stream"` // true when a non-attached-pic video stream is present
+	Title          string  `json:"title,omitempty"`
+	Artist         string  `json:"artist,omitempty"`
+	Album          string  `json:"album,omitempty"`
+	Composer       string  `json:"composer,omitempty"` // Narrator
+	ASIN           string  `json:"asin,omitempty"`
+	AlbumArtist    string  `json:"album_artist,omitempty"`
+	Date           string  `json:"date,omitempty"`
 }
 
 type ffprobeStream struct {
@@ -37,6 +38,7 @@ type ffprobeStream struct {
 	ChannelLayout string            `json:"channel_layout"`
 	BitRate       string            `json:"bit_rate"`
 	Duration      string            `json:"duration"`
+	Disposition   map[string]int    `json:"disposition"`
 	Tags          map[string]string `json:"tags"`
 }
 
@@ -109,12 +111,14 @@ func ParseFFprobeJSON(filePath string, data []byte) (*AudioProbe, error) {
 		return nil, fmt.Errorf("parse ffprobe json: %w", err)
 	}
 
-	// Locate primary audio stream
+	// Locate primary audio stream and check for non-cover video streams
 	var audioStream *ffprobeStream
+	hasVideo := false
 	for i := range res.Streams {
-		if strings.EqualFold(res.Streams[i].CodecType, "audio") {
+		if audioStream == nil && strings.EqualFold(res.Streams[i].CodecType, "audio") {
 			audioStream = &res.Streams[i]
-			break
+		} else if strings.EqualFold(res.Streams[i].CodecType, "video") && res.Streams[i].Disposition["attached_pic"] == 0 {
+			hasVideo = true
 		}
 	}
 
@@ -123,9 +127,10 @@ func ParseFFprobeJSON(filePath string, data []byte) (*AudioProbe, error) {
 	}
 
 	probe := &AudioProbe{
-		FilePath:    filePath,
-		Channels:    audioStream.Channels,
-		CodecFormat: audioStream.CodecName,
+		FilePath:       filePath,
+		Channels:       audioStream.Channels,
+		CodecFormat:    audioStream.CodecName,
+		HasVideoStream: hasVideo,
 	}
 
 	if probe.CodecFormat == "" {
