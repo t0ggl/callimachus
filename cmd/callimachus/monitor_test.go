@@ -157,7 +157,7 @@ func TestCatalogMonitoringReusesAcquisitionRequest(t *testing.T) {
 		}
 	}
 	calls := 0
-	s := &Server{db: db, acquisition: &requests.Acquisition{DB: db, Search: func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) { calls++; return nil, nil }}}
+	s := &Server{db: db, acquisition: &requests.Acquisition{DB: db, Provider: indexers.FuncProvider{SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) { calls++; return nil, nil }}}}
 	if _, err := db.Exec(`INSERT INTO hidden_library_review(book_id,hidden_path) VALUES('b','.agents/Book.epub')`); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestSeriesMonitoringDefaultsToEbooksAndCanOptIntoAudio(t *testing.T) {
 	ctx := context.Background()
 	var found []metadata.BookMetadata
 	s := &Server{db: db, monitorWake: make(chan struct{}, 1)}
-	s.acquisition = &requests.Acquisition{DB: db, Search: func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) { return nil, nil }}
+	s.acquisition = &requests.Acquisition{DB: db, Provider: indexers.FuncProvider{SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) { return nil, nil }}}
 	s.catalogMonitor = s.newCatalogMonitor()
 	s.catalogMonitor.Discover = func(context.Context, string, string, []metadata.BookMetadata) ([]metadata.BookMetadata, error) {
 		return found, nil
@@ -331,7 +331,7 @@ func TestBookMonitoringExclusionsSurviveParentRefreshes(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{db: db, monitorWake: make(chan struct{}, 1)}
-	s.acquisition = &requests.Acquisition{DB: db, Search: func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) { return nil, nil }}
+	s.acquisition = &requests.Acquisition{DB: db, Provider: indexers.FuncProvider{SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) { return nil, nil }}}
 	s.catalogMonitor = s.newCatalogMonitor()
 	ctx := context.Background()
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)

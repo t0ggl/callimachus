@@ -51,23 +51,26 @@ func TestSplitAcquisitionAndSearchLog(t *testing.T) {
 		!slices.Equal(triggered, []string{FormatEPUB, FormatM4B}) {
 		t.Fatalf("unexpected requests %+v, triggers %v, error %v", list, triggered, err)
 	}
-	a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
-		return []indexers.ProwlarrRelease{
-			{GUID: "epub-fails", IndexerID: 1, Title: "Book EPUB 2024", Seeders: 100},
-			{GUID: "epub", IndexerID: 2, Title: "Book EPUB"},
-			{GUID: "m4b", IndexerID: 2, Title: "Book M4B"},
-		}, nil
-	}
-	a.Evaluate = func(context.Context, indexers.ProwlarrRelease, string) (Evaluation, error) {
-		return Evaluation{EbookPreferences: []string{"EPUB"}, AudioPreferences: []string{"M4B"}}, nil
-	}
 	var grabbed []string
-	a.Grab = func(_ context.Context, r indexers.ProwlarrRelease) error {
-		grabbed = append(grabbed, r.GUID)
-		if r.GUID == "epub-fails" {
-			return errors.New("private transport error")
-		}
-		return nil
+	a.Provider = indexers.FuncProvider{
+		ProviderName: "mock",
+		SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
+			return []indexers.Release{
+				{ID: "1:epub-fails", TaskID: "epub-fails", Title: "Book EPUB 2024", Seeders: 100},
+				{ID: "2:epub", TaskID: "epub", Title: "Book EPUB"},
+				{ID: "2:m4b", TaskID: "m4b", Title: "Book M4B"},
+			}, nil
+		},
+		GrabFunc: func(_ context.Context, r indexers.Release) error {
+			grabbed = append(grabbed, r.TaskID)
+			if r.TaskID == "epub-fails" {
+				return errors.New("private transport error")
+			}
+			return nil
+		},
+	}
+	a.Evaluate = func(context.Context, indexers.Release, string) (Evaluation, error) {
+		return Evaluation{EbookPreferences: []string{"EPUB"}, AudioPreferences: []string{"M4B"}}, nil
 	}
 	if err := a.Tick(ctx); err != nil {
 		t.Fatal(err)
@@ -123,10 +126,13 @@ func TestCancelInterruptsSearch(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	started := make(chan struct{})
-	a.Search = func(ctx context.Context, _, _ string) ([]indexers.ProwlarrRelease, error) {
-		close(started)
-		<-ctx.Done()
-		return nil, ctx.Err()
+	a.Provider = indexers.FuncProvider{
+		ProviderName: "mock",
+		SearchFunc: func(ctx context.Context, _ indexers.SearchRequest) ([]indexers.Release, error) {
+			close(started)
+			<-ctx.Done()
+			return nil, ctx.Err()
+		},
 	}
 	finished := make(chan error, 1)
 	go func() { finished <- a.Tick(ctx) }()
@@ -242,8 +248,11 @@ func TestSearchLogIncludesActualErrorsAndRedactsSecrets(t *testing.T) {
 	ctx := context.Background()
 
 	// 1. Acquisition error logs sanitized actual error instead of generic message.
-	a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
-		return nil, errors.New(`Get "http://user:pass@prowlarr.local:9696/api/v1/search?apikey=topsecret": dial tcp: connection refused`)
+	a.Provider = indexers.FuncProvider{
+		ProviderName: "mock",
+		SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
+			return nil, errors.New(`Get "http://user:pass@indexer.local:9696/api/v1/search?apikey=topsecret": dial tcp: connection refused`)
+		},
 	}
 	if err := a.Refresh(ctx, id); err == nil {
 		t.Fatal("expected refresh error")
@@ -252,7 +261,7 @@ func TestSearchLogIncludesActualErrorsAndRedactsSecrets(t *testing.T) {
 	if err := a.DB.QueryRowContext(ctx, `SELECT message FROM request_events WHERE request_id=? AND kind='search_error' ORDER BY id DESC LIMIT 1`, id).Scan(&msg); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(msg, "connection refused") || !strings.Contains(msg, "http://prowlarr.local:9696/api/v1/search") {
+	if !strings.Contains(msg, "connection refused") || !strings.Contains(msg, "http://indexer.local:9696/api/v1/search") {
 		t.Fatalf("expected sanitized error detail, got %q", msg)
 	}
 	if strings.Contains(msg, "topsecret") || strings.Contains(msg, "user:pass") {
@@ -274,10 +283,13 @@ func TestSearchLogIncludesActualErrorsAndRedactsSecrets(t *testing.T) {
 	}
 
 	// 3. Real non-search acquisition error (e.g. Evaluate failure) logs the actual error.
-	a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
-		return []indexers.ProwlarrRelease{{GUID: "g1", IndexerID: 1, Title: "The Martian"}}, nil
+	a.Provider = indexers.FuncProvider{
+		ProviderName: "mock",
+		SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
+			return []indexers.Release{{ID: "1:g1", TaskID: "g1", Title: "The Martian"}}, nil
+		},
 	}
-	a.Evaluate = func(context.Context, indexers.ProwlarrRelease, string) (Evaluation, error) {
+	a.Evaluate = func(context.Context, indexers.Release, string) (Evaluation, error) {
 		return Evaluation{}, errors.New("quality profile lookup failed")
 	}
 	if err := a.Refresh(ctx, id); err == nil {

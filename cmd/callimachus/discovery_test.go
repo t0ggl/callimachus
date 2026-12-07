@@ -212,7 +212,7 @@ func TestDiscoveryAndAutomaticAcquisition(t *testing.T) {
 	for _, event := range []string{
 		"metadata discovery search started", "metadata provider search completed", "metadata provider search failed",
 		"book request created", "acquisition search started", "acquisition candidate scored", "acquisition search completed",
-		"requesting Prowlarr grab", "acquisition dispatched", "acquisition search failed", "download client reported acquisition failure",
+		"requesting acquisition grab", "acquisition dispatched", "acquisition search failed", "download client reported acquisition failure",
 	} {
 		if !strings.Contains(logs.String(), event) {
 			t.Errorf("missing log event %q", event)

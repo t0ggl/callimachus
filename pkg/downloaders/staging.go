@@ -181,7 +181,7 @@ func (sm *StagingMonitor) PollOnce(ctx context.Context) error {
 			}
 			item.ID = fmt.Sprintf("staging-%x", sha256.Sum256([]byte(path)))
 			item.Title = title
-			_, err = sm.db.ExecContext(ctx, `INSERT OR IGNORE INTO download_queue (id, download_client_task_id, title, protocol, staging_path) VALUES (?, ?, ?, 'prowlarr', ?)`, item.ID, item.ID, title, path)
+			_, err = sm.db.ExecContext(ctx, `INSERT OR IGNORE INTO download_queue (id, client_id, download_client_task_id, title, protocol, staging_path) VALUES (?, 'staging', ?, ?, 'staging', ?)`, item.ID, item.ID, title, path)
 			if err != nil {
 				return err
 			}

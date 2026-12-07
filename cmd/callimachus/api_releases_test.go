@@ -34,7 +34,7 @@ func TestAcquisitionAPI(t *testing.T) {
 	if w := request("GET", "/api/releases?query=Book", "", auth.RoleCurator); w.Code != 200 {
 		t.Fatalf("search: %d %s", w.Code, w.Body.String())
 	}
-	payload := `{"guid":"g","indexerId":1,"title":"Author - Book EPUB","protocol":"torrent"}`
+	payload := `{"provider":"prowlarr","id":"1:g","taskId":"g","title":"Author - Book EPUB","protocol":"torrent","raw":{"guid":"g","indexerId":1,"title":"Author - Book EPUB","protocol":"torrent"}}`
 	if w := request("POST", "/api/releases/grab", payload, auth.RoleRequester); w.Code != 403 {
 		t.Fatalf("requester grab: %d", w.Code)
 	}

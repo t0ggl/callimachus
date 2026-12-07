@@ -18,7 +18,7 @@ func TestAcquisitionEvaluate_UnknownFormatAudiobookUsesAudiobookSizeLimit(t *tes
 	const mb = int64(1024 * 1024)
 
 	t.Run("audiobook request without categories allows 305MB unknown format", func(t *testing.T) {
-		eval, err := acq.Evaluate(ctx, indexers.ProwlarrRelease{
+		eval, err := acq.Evaluate(ctx, indexers.Release{
 			Title: "Dune - Frank Herbert (Unabridged)",
 			Size:  305 * mb,
 		}, requests.FormatM4B)
@@ -34,10 +34,10 @@ func TestAcquisitionEvaluate_UnknownFormatAudiobookUsesAudiobookSizeLimit(t *tes
 	})
 
 	t.Run("audio category allows 305MB unknown format even on both request", func(t *testing.T) {
-		eval, err := acq.Evaluate(ctx, indexers.ProwlarrRelease{
+		eval, err := acq.Evaluate(ctx, indexers.Release{
 			Title:      "Dune - Frank Herbert (Unabridged)",
 			Size:       305 * mb,
-			Categories: []indexers.ProwlarrCategory{{ID: 3030, Name: "Audio/Audiobook"}},
+			Categories: []int{3030},
 		}, requests.FormatBoth)
 		if err != nil {
 			t.Fatal(err)
@@ -48,7 +48,7 @@ func TestAcquisitionEvaluate_UnknownFormatAudiobookUsesAudiobookSizeLimit(t *tes
 	})
 
 	t.Run("audiobook request rejects unknown format exceeding 1536MB", func(t *testing.T) {
-		eval, err := acq.Evaluate(ctx, indexers.ProwlarrRelease{
+		eval, err := acq.Evaluate(ctx, indexers.Release{
 			Title: "Dune - Frank Herbert (Unabridged)",
 			Size:  1600 * mb,
 		}, requests.FormatM4B)
@@ -61,7 +61,7 @@ func TestAcquisitionEvaluate_UnknownFormatAudiobookUsesAudiobookSizeLimit(t *tes
 	})
 
 	t.Run("audiobook request never applies ebook size limit", func(t *testing.T) {
-		eval, err := acq.Evaluate(ctx, indexers.ProwlarrRelease{
+		eval, err := acq.Evaluate(ctx, indexers.Release{
 			Title: "Dune - Frank Herbert.epub",
 			Size:  305 * mb,
 		}, requests.FormatM4B)
@@ -74,7 +74,7 @@ func TestAcquisitionEvaluate_UnknownFormatAudiobookUsesAudiobookSizeLimit(t *tes
 	})
 
 	t.Run("ebook request rejects 305MB unknown format", func(t *testing.T) {
-		eval, err := acq.Evaluate(ctx, indexers.ProwlarrRelease{
+		eval, err := acq.Evaluate(ctx, indexers.Release{
 			Title: "Dune - Frank Herbert",
 			Size:  305 * mb,
 		}, requests.FormatEPUB)

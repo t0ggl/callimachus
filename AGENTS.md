@@ -76,3 +76,9 @@ Welcome to the **Callimachus** project codebase. These guidelines govern all sub
    - Keep `main` history linear: rebase feature branches onto current `main` and fast-forward them; never create merge commits. When integrating via GitHub, use rebase merge. Resolve conflicts and repeat relevant checks after rebasing.
    - Successful main builds publish the versioned image to GHCR, then tag the commit and create the GitHub release in the same workflow.
    - Changes to application source bump the minor version. Other changes bump the patch version.
+
+10. **Acquisition Provider Isolation (Indexers & Downloaders):**
+    - All indexer and downloader backends MUST implement `indexers.Provider` (`pkg/indexers/provider.go`) and be registered in `indexers.Registry` (wired in `cmd/callimachus/acquisition.go`).
+    - Every provider implementation MUST live self-contained in its own file or subpackage under `pkg/indexers/` (e.g., `pkg/indexers/prowlarr.go`).
+    - **Strict Boundary (No Provider Leaks):** Never add provider-specific types, fields, protocol quirks, error strings, or branching (e.g., `if provider == "prowlarr"`) to `pkg/requests/`, `pkg/downloaders/`, or generic HTTP handlers in `cmd/callimachus/`. Core acquisition orchestration, scoring, caching, staging, and import must operate exclusively on `indexers.Provider` and `indexers.Release`.
+    - When adding or modifying a specific downloader/indexer, keep all changes inside that provider's own implementation plus its config registration/settings wiring. This boundary is enforced by `pkg/requests/provider_isolation_test.go`.
