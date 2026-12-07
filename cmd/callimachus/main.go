@@ -51,7 +51,6 @@ type Config struct {
 	ProwlarrURL         string
 	ProwlarrAPIKey      string
 	ProwlarrInterval    time.Duration
-	IndexerSyncInterval time.Duration
 	StagingPollInterval time.Duration
 	EmbeddedWorker      *bool
 	ConverterRunner     converter.CommandRunner
@@ -82,7 +81,6 @@ type Server struct {
 	maintenance         config.MaintenanceConfig
 	maintenanceDone     chan struct{}
 	fallbackAuth        *auth.FallbackAuthenticator
-	syncer              *indexers.Syncer
 	prowlarrHTTPClient  *http.Client
 	coverHTTPClient     *http.Client
 	stagingMon          *downloaders.StagingMonitor
@@ -133,7 +131,6 @@ func NewServer(cfg Config) (*Server, error) {
 		ProwlarrURL:          cfg.ProwlarrURL,
 		ProwlarrAPIKey:       cfg.ProwlarrAPIKey,
 		ProwlarrSyncInterval: cfg.ProwlarrInterval,
-		IndexerSyncInterval:  cfg.IndexerSyncInterval,
 		StagingPollInterval:  cfg.StagingPollInterval,
 	}
 
@@ -149,7 +146,6 @@ func NewServer(cfg Config) (*Server, error) {
 	cfg.ProwlarrURL = sCfg.ProwlarrURL
 	cfg.ProwlarrAPIKey = sCfg.ProwlarrAPIKey
 	cfg.ProwlarrInterval = sCfg.ProwlarrSyncInterval
-	cfg.IndexerSyncInterval = sCfg.IndexerSyncInterval
 	cfg.StagingPollInterval = sCfg.StagingPollInterval
 
 	// 2. Auth & Session Management (exclusively from environment variables)
@@ -211,12 +207,7 @@ func NewServer(cfg Config) (*Server, error) {
 	// 3. User Book Requests Workflow
 	reqService := requests.NewRequestService(db)
 
-	// 4. Indexers Syncer & Prowlarr Integration
-	syncer := indexers.NewSyncer(db, indexers.SyncerConfig{
-		Interval: sCfg.IndexerSyncInterval,
-	})
-
-	// 5. Download Staging Monitor & Embedded Conversion Worker
+	// 4. Download Staging Monitor & Embedded Conversion Worker
 	convQueue := converter.NewQueue(db)
 	stagingMon := downloaders.NewStagingMonitor(downloaders.StagingConfig{
 		QualityProfile: func(ctx context.Context) (downloaders.QualityProfile, error) {
@@ -298,8 +289,7 @@ func NewServer(cfg Config) (*Server, error) {
 		baseOverrides:  baseOverrides,
 		db:             db,
 		sessionMgr:     sessionMgr,
-		fallbackAuth:   fallbackAuth,
-		syncer:          syncer,
+		fallbackAuth:    fallbackAuth,
 		stagingMon:      stagingMon,
 		converterWorker: convWorker,
 		intakeWake:      make(chan struct{}, 1),
@@ -378,9 +368,6 @@ func (s *Server) Start(ctx context.Context) error {
 		s.runMaintenance(workerCtx)
 	}()
 
-	// Start background indexer syncer
-	s.syncer.Start(ctx)
-
 	s.intakeDone = make(chan struct{})
 	go func() {
 		defer close(s.intakeDone)
@@ -454,10 +441,6 @@ func (s *Server) Shutdown(ctx context.Context) error {
 
 	if s.stagingMon != nil {
 		s.stagingMon.Stop()
-	}
-
-	if s.syncer != nil {
-		s.syncer.Stop()
 	}
 
 	if s.dispatcher != nil {

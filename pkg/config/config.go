@@ -30,7 +30,6 @@ const (
 	KeyProwlarrURL            = "prowlarr_url"
 	KeyProwlarrAPIKey         = "prowlarr_api_key"
 	KeyProwlarrSyncInterval   = "prowlarr_sync_interval"
-	KeyIndexerSyncInterval    = "indexer_sync_interval"
 	KeyIntakeRoot             = "intake_root"
 	KeyIntakePollInterval     = "intake_poll_interval"
 	KeyStagingPollInterval    = "staging_poll_interval"
@@ -99,7 +98,6 @@ var registry = []SettingSpec{
 	{Key: KeyProwlarrURL, Kind: KindString},
 	{Key: KeyProwlarrAPIKey, Kind: KindString, Secret: true},
 	{Key: KeyProwlarrSyncInterval, Kind: KindDuration, Default: "1h"},
-	{Key: KeyIndexerSyncInterval, Kind: KindDuration, Default: "15m"},
 	{Key: KeyIntakeRoot, Kind: KindString},
 	{Key: KeyIntakePollInterval, Kind: KindDuration, Default: "30s"},
 	{Key: KeyStagingPollInterval, Kind: KindDuration, Default: "5s"},
@@ -156,7 +154,6 @@ type Settings struct {
 	ProwlarrURL            string        `json:"prowlarrUrl"`
 	ProwlarrAPIKey         string        `json:"-"`
 	ProwlarrSyncInterval   time.Duration `json:"prowlarrSyncInterval"`
-	IndexerSyncInterval    time.Duration `json:"indexerSyncInterval"`
 	StagingPollInterval    time.Duration `json:"stagingPollInterval"`
 	QualityProfileName     string        `json:"qualityProfileName"`
 	AllowedLanguages       []string      `json:"allowedLanguages"`
@@ -196,7 +193,6 @@ type Overrides struct {
 	ProwlarrURL          string
 	ProwlarrAPIKey       string
 	ProwlarrSyncInterval time.Duration
-	IndexerSyncInterval  time.Duration
 	StagingPollInterval  time.Duration
 }
 
@@ -565,9 +561,6 @@ func callerOverridesMap(c Overrides) map[string]string {
 	if c.ProwlarrSyncInterval > 0 {
 		m[KeyProwlarrSyncInterval] = c.ProwlarrSyncInterval.String()
 	}
-	if c.IndexerSyncInterval > 0 {
-		m[KeyIndexerSyncInterval] = c.IndexerSyncInterval.String()
-	}
 	if c.StagingPollInterval > 0 {
 		m[KeyStagingPollInterval] = c.StagingPollInterval.String()
 	}
@@ -586,7 +579,6 @@ func materializeSettings(vals map[string]string) Settings {
 		ProwlarrURL:            strings.TrimRight(vals[KeyProwlarrURL], "/"),
 		ProwlarrAPIKey:         vals[KeyProwlarrAPIKey],
 		ProwlarrSyncInterval:   parseDurationOr(vals[KeyProwlarrSyncInterval], time.Hour),
-		IndexerSyncInterval:    parseDurationOr(vals[KeyIndexerSyncInterval], 15*time.Minute),
 		StagingPollInterval:    parseDurationOr(vals[KeyStagingPollInterval], 5*time.Second),
 		BundleSeriesInLibrary:  parseBoolOr(vals[KeyBundleSeriesInLibrary], true),
 		DefaultSearchFormat:    vals[KeyDefaultSearchFormat],

@@ -74,7 +74,6 @@ func TestServer_StartupHealthAndShutdown(t *testing.T) {
 		LibraryPath:         libraryDir,
 		Host:                "127.0.0.1",
 		Port:                0, // Dynamic port
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 		Version:             "private-branch",
 		Commit:              "0123456789abcdef0123456789abcdef01234567",
@@ -291,7 +290,6 @@ func TestServer_FallbackHTMLWhenDistEmpty(t *testing.T) {
 		Host:                "127.0.0.1",
 		Port:                0,
 		StaticFS:            emptyFS,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	}
 
@@ -419,7 +417,6 @@ func TestServer_OIDCAndAuthWiring(t *testing.T) {
 		LibraryPath:         tempDir,
 		Host:                "127.0.0.1",
 		Port:                0,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	}
 
@@ -752,7 +749,6 @@ func TestServer_EnvOnlyAuth_IgnoresDatabaseAndFailsSafely(t *testing.T) {
 		LibraryPath:         tempDir,
 		Host:                "127.0.0.1",
 		Port:                0,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	})
 	if err != nil {
@@ -806,7 +802,6 @@ func TestServer_SettingsAPI_RejectsAuthSettingsAndDoesNotExposeAuth(t *testing.T
 		LibraryPath:         tempDir,
 		Host:                "127.0.0.1",
 		Port:                0,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	})
 	if err != nil {
@@ -1117,7 +1112,6 @@ func TestSettingsBundleSeriesRoundTripAndAuthMePreferences(t *testing.T) {
 		LibraryPath:         tempDir,
 		Host:                "127.0.0.1",
 		Port:                0,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	})
 	if err != nil {
@@ -1265,7 +1259,6 @@ func TestOpenLibrarySettingsAPI(t *testing.T) {
 		LibraryPath:         tempDir,
 		Host:                "127.0.0.1",
 		Port:                0,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	})
 	if err != nil {
@@ -1379,7 +1372,6 @@ func TestSettingsAPIKeys_AdminVisibilitySaveClearAndLogRedaction(t *testing.T) {
 		LibraryPath:         tempDir,
 		Host:                "127.0.0.1",
 		Port:                0,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	})
 	if err != nil {

@@ -353,7 +353,6 @@ export interface LibrarySettings {
   completedDownloadRoot?: string;
   rootPath: string;
   stagingPollInterval: string;
-  indexerSyncInterval: string;
   bundleSeriesInLibrary?: boolean;
 }
 
