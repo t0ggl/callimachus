@@ -6,7 +6,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -369,9 +368,6 @@ func (c *ProwlarrClient) Search(ctx context.Context, query string, categories []
 	return releases, nil
 }
 
-// ErrReleaseExpired indicates Prowlarr returned 404 because the cached search result expired.
-var ErrReleaseExpired = errors.New("prowlarr release expired")
-
 // Grab dispatches a cached release; expired results must be searched again.
 func (c *ProwlarrClient) Grab(ctx context.Context, release ProwlarrRelease) error {
 	if strings.TrimSpace(release.GUID) == "" || release.IndexerID <= 0 {
@@ -402,4 +398,67 @@ func (c *ProwlarrClient) Grab(ctx context.Context, release ProwlarrRelease) erro
 		return fmt.Errorf("prowlarr grab: HTTP %d (search again if the release expired)", resp.StatusCode)
 	}
 	return nil
+}
+
+// ProwlarrProvider implements Provider using a ProwlarrClient.
+// All Prowlarr-specific category mapping, release serialization, and grab details stay encapsulated here.
+type ProwlarrProvider struct {
+	client *ProwlarrClient
+}
+
+// NewProwlarrProvider wraps a ProwlarrClient as an acquisition Provider.
+func NewProwlarrProvider(client *ProwlarrClient) *ProwlarrProvider {
+	return &ProwlarrProvider{client: client}
+}
+
+func (p *ProwlarrProvider) Name() string { return "prowlarr" }
+
+func (p *ProwlarrProvider) Search(ctx context.Context, req SearchRequest) ([]Release, error) {
+	if p == nil || p.client == nil || p.client.BaseURL == "" || p.client.APIKey == "" {
+		return nil, ErrProviderNotConfigured
+	}
+	categories := DefaultCategories
+	switch strings.ToLower(strings.TrimSpace(req.Format)) {
+	case "epub":
+		categories = []int{CategoryBooks, CategoryBooksEBook}
+	case "m4b":
+		categories = []int{CategoryAudioAudiobook}
+	}
+	rawReleases, err := p.client.Search(ctx, req.Query, categories)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Release, 0, len(rawReleases))
+	for _, r := range rawReleases {
+		if strings.TrimSpace(r.GUID) == "" || r.IndexerID <= 0 {
+			continue
+		}
+		raw, _ := json.Marshal(r)
+		out = append(out, Release{
+			Provider:   p.Name(),
+			ID:         fmt.Sprintf("%d:%s", r.IndexerID, r.GUID),
+			TaskID:     r.GUID,
+			Title:      r.Title,
+			Protocol:   r.Protocol,
+			Size:       r.Size,
+			Seeders:    r.Seeders,
+			Verified:   r.Verified,
+			Categories: r.CategoryIDs(),
+			Raw:        raw,
+		})
+	}
+	return out, nil
+}
+
+func (p *ProwlarrProvider) Grab(ctx context.Context, release Release) error {
+	if p == nil || p.client == nil || p.client.BaseURL == "" || p.client.APIKey == "" {
+		return ErrProviderNotConfigured
+	}
+	var pr ProwlarrRelease
+	if len(release.Raw) > 0 {
+		if err := json.Unmarshal(release.Raw, &pr); err != nil {
+			return fmt.Errorf("prowlarr grab: invalid release payload: %w", err)
+		}
+	}
+	return p.client.Grab(ctx, pr)
 }

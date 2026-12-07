@@ -1,7 +1,9 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -21,13 +23,13 @@ func (s *Server) prowlarrClient(r *http.Request) (*indexers.ProwlarrClient, erro
 }
 
 func (s *Server) handleSearchReleases(w http.ResponseWriter, r *http.Request) {
-	client, err := s.prowlarrClient(r)
-	if err != nil || client.BaseURL == "" || client.APIKey == "" {
-		http.Error(w, "Configure the Prowlarr URL and API key in Settings", http.StatusServiceUnavailable)
+	reg, err := s.acquisitionProviders(r.Context())
+	if err != nil || len(reg.Providers()) == 0 {
+		http.Error(w, "Configure an acquisition provider in Settings", http.StatusServiceUnavailable)
 		return
 	}
 	slog.DebugContext(r.Context(), "manual acquisition search started")
-	releases, err := client.Search(r.Context(), r.URL.Query().Get("query"), indexers.DefaultCategories)
+	releases, err := reg.Search(r.Context(), indexers.SearchRequest{Query: r.URL.Query().Get("query")})
 	if err != nil {
 		slog.WarnContext(r.Context(), "manual acquisition search failed")
 		http.Error(w, err.Error(), http.StatusBadGateway)
@@ -39,14 +41,14 @@ func (s *Server) handleSearchReleases(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGrabRelease(w http.ResponseWriter, r *http.Request) {
-	var release indexers.ProwlarrRelease
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&release); err != nil || release.IndexerID <= 0 || strings.TrimSpace(release.GUID) == "" || strings.TrimSpace(release.Title) == "" {
-		http.Error(w, "Select a search result with a GUID, indexer ID, and title", http.StatusBadRequest)
+	var release indexers.Release
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64*1024)).Decode(&release); err != nil || !release.Valid() {
+		http.Error(w, "Select a search result with a provider, release ID, and title", http.StatusBadRequest)
 		return
 	}
-	client, err := s.prowlarrClient(r)
-	if err != nil || client.BaseURL == "" || client.APIKey == "" {
-		http.Error(w, "Configure the Prowlarr URL and API key in Settings", http.StatusServiceUnavailable)
+	reg, err := s.acquisitionProviders(r.Context())
+	if err != nil || len(reg.Providers()) == 0 {
+		http.Error(w, "Configure an acquisition provider in Settings", http.StatusServiceUnavailable)
 		return
 	}
 	resolved, err := config.Load(r.Context(), s.db, s.baseOverrides)
@@ -55,21 +57,27 @@ func (s *Server) handleGrabRelease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	profile := resolved.Settings.ToQualityProfile()
-	if ok, reason := profile.EvaluateRelease(downloaders.ReleaseCandidate{Title: release.Title, Size: release.Size, Categories: release.CategoryIDs()}); !ok {
+	if ok, reason := profile.EvaluateRelease(downloaders.ReleaseCandidate{Title: release.Title, Size: release.Size, Categories: release.Categories}); !ok {
 		http.Error(w, reason, http.StatusBadRequest)
 		return
 	}
 	// Persist before dispatch so a database failure cannot lose a successful grab.
 	id := uuid.NewString()
-	_, err = s.db.ExecContext(r.Context(), `INSERT INTO download_queue (id, download_client_task_id, title, protocol, size_bytes, status) VALUES (?, ?, ?, ?, ?, 'dispatching')`, id, release.GUID, release.Title, release.Protocol, release.Size)
+	clientID := cmp.Or(strings.TrimSpace(release.Provider), "unknown")
+	_, err = s.db.ExecContext(r.Context(), `INSERT INTO download_queue (id, client_id, download_client_task_id, title, protocol, size_bytes, status) VALUES (?, ?, ?, ?, ?, ?, 'dispatching')`,
+		id, clientID, release.DownloadTaskID(), release.Title, release.Protocol, release.Size)
 	if err != nil {
 		http.Error(w, "Unable to queue release", http.StatusInternalServerError)
 		return
 	}
-	slog.InfoContext(r.Context(), "requesting manual Prowlarr grab", "queue_id", id, "indexer_id", release.IndexerID)
-	if err := client.Grab(r.Context(), release); err != nil {
-		slog.WarnContext(r.Context(), "manual Prowlarr grab failed", "queue_id", id, "indexer_id", release.IndexerID)
+	slog.InfoContext(r.Context(), "requesting manual acquisition grab", "queue_id", id, "provider", clientID)
+	if err := reg.Grab(r.Context(), release); err != nil {
+		slog.WarnContext(r.Context(), "manual acquisition grab failed", "queue_id", id, "provider", clientID)
 		_, _ = s.db.ExecContext(r.Context(), `UPDATE download_queue SET status = 'failed', error_message = ? WHERE id = ? AND status = 'dispatching'`, err.Error(), id)
+		if errors.Is(err, indexers.ErrProviderNotConfigured) {
+			http.Error(w, err.Error(), http.StatusServiceUnavailable)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -77,6 +85,6 @@ func (s *Server) handleGrabRelease(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Release dispatched but queue update failed", http.StatusInternalServerError)
 		return
 	}
-	slog.InfoContext(r.Context(), "manual acquisition dispatched", "queue_id", id)
+	slog.InfoContext(r.Context(), "manual acquisition dispatched", "queue_id", id, "provider", clientID)
 	w.WriteHeader(http.StatusAccepted)
 }

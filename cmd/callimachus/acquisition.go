@@ -12,34 +12,43 @@ import (
 	"github.com/t0ggl/callimachus/pkg/requests"
 )
 
-func (s *Server) newAcquisition() *requests.Acquisition {
-	client := func(ctx context.Context) (*indexers.ProwlarrClient, error) {
-		r, _ := http.NewRequestWithContext(ctx, "GET", "/", nil)
-		return s.prowlarrClient(r)
+// acquisitionProviders builds the active acquisition Provider registry from live settings.
+// New indexer/downloader backends register here without touching pkg/requests or pkg/downloaders.
+func (s *Server) acquisitionProviders(ctx context.Context) (*indexers.Registry, error) {
+	cfg, err := config.Load(ctx, s.db, s.baseOverrides)
+	if err != nil {
+		return nil, err
 	}
-	return &requests.Acquisition{DB: s.db,
-		Search: func(ctx context.Context, q, format string) ([]indexers.ProwlarrRelease, error) {
-			c, err := client(ctx)
+	var providers []indexers.Provider
+	if cfg.Settings.ProwlarrURL != "" && cfg.Settings.ProwlarrAPIKey != "" {
+		client := indexers.NewProwlarrClient(cfg.Settings.ProwlarrURL, cfg.Settings.ProwlarrAPIKey, s.prowlarrHTTPClient)
+		providers = append(providers, indexers.NewProwlarrProvider(client))
+	}
+	return indexers.NewRegistry(providers...), nil
+}
+
+func (s *Server) newAcquisition() *requests.Acquisition {
+	provider := indexers.FuncProvider{
+		ProviderName: "registry",
+		SearchFunc: func(ctx context.Context, req indexers.SearchRequest) ([]indexers.Release, error) {
+			reg, err := s.acquisitionProviders(ctx)
 			if err != nil {
 				return nil, err
 			}
-			categories := indexers.DefaultCategories
-			switch format {
-			case requests.FormatEPUB:
-				categories = []int{indexers.CategoryBooks, indexers.CategoryBooksEBook}
-			case requests.FormatM4B:
-				categories = []int{indexers.CategoryAudioAudiobook}
-			}
-			return c.Search(ctx, q, categories)
+			return reg.Search(ctx, req)
 		},
-		Grab: func(ctx context.Context, r indexers.ProwlarrRelease) error {
-			c, err := client(ctx)
+		GrabFunc: func(ctx context.Context, rel indexers.Release) error {
+			reg, err := s.acquisitionProviders(ctx)
 			if err != nil {
 				return err
 			}
-			return c.Grab(ctx, r)
+			return reg.Grab(ctx, rel)
 		},
-		Evaluate: func(ctx context.Context, r indexers.ProwlarrRelease, requestFormat string) (requests.Evaluation, error) {
+	}
+	return &requests.Acquisition{
+		DB:       s.db,
+		Provider: provider,
+		Evaluate: func(ctx context.Context, r indexers.Release, requestFormat string) (requests.Evaluation, error) {
 			cfg, err := config.Load(ctx, s.db, s.baseOverrides)
 			if err != nil {
 				return requests.Evaluation{}, err
@@ -48,7 +57,7 @@ func (s *Server) newAcquisition() *requests.Acquisition {
 			candidate := downloaders.ReleaseCandidate{
 				Title:      r.Title,
 				Size:       r.Size,
-				Categories: r.CategoryIDs(),
+				Categories: r.Categories,
 			}
 			switch requestFormat {
 			case requests.FormatM4B:

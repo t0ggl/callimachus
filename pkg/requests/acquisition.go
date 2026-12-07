@@ -1,6 +1,7 @@
 package requests
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -70,13 +71,13 @@ type Evaluation struct {
 }
 
 type Candidate struct {
-	Key       string                   `json:"key"`
-	Release   indexers.ProwlarrRelease `json:"release"`
-	Format    string                   `json:"format"`
-	Score     int                      `json:"score"`
-	Breakdown map[string]int           `json:"breakdown"`
-	Penalty   int                      `json:"penalty"`
-	Status    string                   `json:"status,omitempty"`
+	Key       string           `json:"key"`
+	Release   indexers.Release `json:"release"`
+	Format    string           `json:"format"`
+	Score     int              `json:"score"`
+	Breakdown map[string]int   `json:"breakdown"`
+	Penalty   int              `json:"penalty"`
+	Status    string           `json:"status,omitempty"`
 }
 
 func (c Candidate) excludedCriteria() []string {
@@ -101,9 +102,9 @@ func formatPreferenceScore(index int) int {
 
 // ScoreCandidate starts at zero and records each positive signal and each
 // individual exclusion criterion in Breakdown.
-func ScoreCandidate(r indexers.ProwlarrRelease, year int, requestFormat string, eval Evaluation) Candidate {
+func ScoreCandidate(r indexers.Release, year int, requestFormat string, eval Evaluation) Candidate {
 	c := Candidate{
-		Key:       fmt.Sprintf("%d:%s", r.IndexerID, r.GUID),
+		Key:       r.Key(),
 		Release:   r,
 		Format:    strings.ToLower(strings.TrimPrefix(strings.TrimSpace(eval.Format), ".")),
 		Breakdown: map[string]int{},
@@ -192,9 +193,8 @@ func isUsenetProtocol(protocol string) bool {
 // ponytail: one lock serializes all acquisitions; use per-request locks if source latency limits throughput.
 type Acquisition struct {
 	DB       *database.DB
-	Search   func(context.Context, string, string) ([]indexers.ProwlarrRelease, error)
-	Grab     func(context.Context, indexers.ProwlarrRelease) error
-	Evaluate func(context.Context, indexers.ProwlarrRelease, string) (Evaluation, error)
+	Provider indexers.Provider
+	Evaluate func(context.Context, indexers.Release, string) (Evaluation, error)
 	mu       sync.Mutex
 	activeMu sync.Mutex
 	activeID int64
@@ -256,22 +256,37 @@ func (a *Acquisition) Candidates(ctx context.Context, id int64) ([]Candidate, er
 	}
 	defer rows.Close()
 	out := []Candidate{}
+	var invalidKeys []string
 	for rows.Next() {
 		var c Candidate
 		var release, score string
 		if err := rows.Scan(&c.Key, &release, &score, &c.Score, &c.Format, &c.Penalty, &c.Status); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(release), &c.Release); err != nil {
-			return nil, err
+		if err := json.Unmarshal([]byte(release), &c.Release); err != nil || !c.Release.Valid() {
+			invalidKeys = append(invalidKeys, c.Key)
+			continue
 		}
 		if err := json.Unmarshal([]byte(score), &c.Breakdown); err != nil {
-			return nil, err
+			invalidKeys = append(invalidKeys, c.Key)
+			continue
 		}
 		c.Score += c.Penalty
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	if len(invalidKeys) > 0 {
+		for _, key := range invalidKeys {
+			_, _ = a.DB.ExecContext(ctx, `DELETE FROM acquisition_candidates WHERE request_id=? AND release_key=?`, id, key)
+		}
+		if len(out) == 0 {
+			_, _ = a.DB.ExecContext(ctx, `UPDATE book_requests SET searched_at=NULL WHERE id=?`, id)
+		}
+	}
+	return out, nil
 }
 
 func formatMatchesRequest(requestFormat, releaseFormat string) bool {
@@ -296,35 +311,44 @@ func (a *Acquisition) refresh(ctx context.Context, id int64) error {
 		return err
 	}
 	slog.DebugContext(ctx, "acquisition search started", "request_id", id)
-	if err := a.logEvent(ctx, id, "search_started", "searching", "Querying enabled Prowlarr indexers"); err != nil {
+	if err := a.logEvent(ctx, id, "search_started", "searching", "Querying enabled acquisition sources"); err != nil {
 		return err
 	}
-	releases, err := a.Search(ctx, title+" "+author, format)
+	if a.Provider == nil {
+		return indexers.ErrProviderNotConfigured
+	}
+	releases, err := a.Provider.Search(ctx, indexers.SearchRequest{Query: title + " " + author, Format: format})
 	if err != nil {
 		slog.WarnContext(ctx, "acquisition search failed", "request_id", id)
 		msg := formatEventError("Indexer search failed", err) + ". Automatic searches retry in one minute."
 		return errors.Join(err, a.logEvent(ctx, id, "search_error", "searching", msg))
 	}
-	if err := a.logEvent(ctx, id, "indexers_queried", "evaluating", fmt.Sprintf("Prowlarr returned %d releases", len(releases))); err != nil {
+	if err := a.logEvent(ctx, id, "indexers_queried", "evaluating", fmt.Sprintf("Search returned %d releases", len(releases))); err != nil {
 		return err
 	}
 	candidates := []Candidate{}
 	invalid := 0
 	for _, r := range releases {
-		if r.GUID == "" || r.IndexerID <= 0 {
+		if strings.TrimSpace(r.Provider) == "" {
+			r.Provider = a.Provider.Name()
+		}
+		if !r.Valid() {
 			invalid++
 			continue
 		}
-		eval, err := a.Evaluate(ctx, r, format)
-		if err != nil {
-			return err
+		var eval Evaluation
+		if a.Evaluate != nil {
+			eval, err = a.Evaluate(ctx, r, format)
+			if err != nil {
+				return err
+			}
 		}
 		c := ScoreCandidate(r, year, format, eval)
-		slog.DebugContext(ctx, "acquisition candidate scored", "request_id", id, "indexer_id", r.IndexerID, "score", c.Score)
+		slog.DebugContext(ctx, "acquisition candidate scored", "request_id", id, "provider", r.Provider, "score", c.Score)
 		candidates = append(candidates, c)
 	}
 	if invalid > 0 {
-		if err := a.logEvent(ctx, id, "candidate_rejected", "", fmt.Sprintf("%d releases lacked an indexer or release identifier", invalid)); err != nil {
+		if err := a.logEvent(ctx, id, "candidate_rejected", "", fmt.Sprintf("%d releases lacked a release identifier", invalid)); err != nil {
 			return err
 		}
 	}
@@ -339,9 +363,10 @@ func (a *Acquisition) refresh(ctx context.Context, id int64) error {
 	}
 	for _, c := range candidates {
 		r := c.Release
-		kind, message := "candidate_scored", fmt.Sprintf("%s (indexer %d) scored %d", r.Title, r.IndexerID, c.Score)
+		source := cmp.Or(r.Provider, "source")
+		kind, message := "candidate_scored", fmt.Sprintf("%s (%s) scored %d", r.Title, source, c.Score)
 		if excluded := c.excludedCriteria(); len(excluded) > 0 {
-			kind, message = "candidate_rejected", fmt.Sprintf("%s (indexer %d) excluded (%s)", r.Title, r.IndexerID, strings.Join(excluded, ", "))
+			kind, message = "candidate_rejected", fmt.Sprintf("%s (%s) excluded (%s)", r.Title, source, strings.Join(excluded, ", "))
 		}
 		if _, err = tx.ExecContext(ctx, `INSERT INTO request_events(request_id,kind,message)
 			SELECT id,?,? FROM book_requests WHERE id=? AND dismissed=0`, kind, message, id); err != nil {
@@ -373,7 +398,7 @@ func (a *Acquisition) fail(ctx context.Context, key string) error {
 }
 
 func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat string, c Candidate, allowExcluded bool) error {
-	if !allowExcluded {
+	if !allowExcluded && a.Evaluate != nil {
 		eval, err := a.Evaluate(ctx, c.Release, requestFormat)
 		if err != nil {
 			return err
@@ -386,6 +411,9 @@ func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat stri
 			slices.Sort(reasons)
 			return fmt.Errorf("release excluded (%s)", strings.Join(reasons, ", "))
 		}
+	}
+	if a.Provider == nil {
+		return indexers.ErrProviderNotConfigured
 	}
 	qid := uuid.NewString()
 	tx, err := a.DB.BeginTx(ctx, nil)
@@ -400,9 +428,10 @@ func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat stri
 	if n, _ := result.RowsAffected(); n == 0 {
 		return ErrNotFound
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO download_queue(id,request_id,download_client_task_id,title,protocol,size_bytes,status,edition_id)
-		VALUES(?,?,?,?,?,?,'dispatching',(SELECT e.id FROM book_editions e JOIN book_requests r ON r.book_id=e.book_id WHERE r.id=? AND e.format=? LIMIT 1))`,
-		qid, id, c.Release.GUID, c.Release.Title, c.Release.Protocol, c.Release.Size, id, c.Format); err != nil {
+	clientID := cmp.Or(strings.TrimSpace(c.Release.Provider), "unknown")
+	if _, err = tx.ExecContext(ctx, `INSERT INTO download_queue(id,client_id,request_id,download_client_task_id,title,protocol,size_bytes,status,edition_id)
+		VALUES(?,?,?,?,?,?,?,'dispatching',(SELECT e.id FROM book_editions e JOIN book_requests r ON r.book_id=e.book_id WHERE r.id=? AND e.format=? LIMIT 1))`,
+		qid, clientID, id, c.Release.DownloadTaskID(), c.Release.Title, c.Release.Protocol, c.Release.Size, id, c.Format); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE acquisition_candidates SET queue_id=? WHERE request_id=? AND release_key=?`, qid, id, c.Key); err != nil {
@@ -411,10 +440,10 @@ func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat stri
 	if err = tx.Commit(); err != nil {
 		return err
 	}
-	slog.InfoContext(ctx, "requesting Prowlarr grab", "request_id", id, "queue_id", qid, "indexer_id", c.Release.IndexerID)
-	err = a.Grab(ctx, c.Release)
+	slog.InfoContext(ctx, "requesting acquisition grab", "request_id", id, "queue_id", qid, "provider", clientID)
+	err = a.Provider.Grab(ctx, c.Release)
 	if err != nil && errors.Is(err, indexers.ErrReleaseExpired) && ctx.Err() == nil {
-		slog.InfoContext(ctx, "Prowlarr release expired; refreshing search and retrying grab", "request_id", id, "queue_id", qid, "indexer_id", c.Release.IndexerID)
+		slog.InfoContext(ctx, "cached release expired; refreshing search and retrying grab", "request_id", id, "queue_id", qid, "provider", clientID)
 		if _, e := a.DB.ExecContext(ctx, `UPDATE acquisition_candidates SET queue_id=NULL WHERE request_id=? AND queue_id=?`, id, qid); e != nil {
 			return e
 		}
@@ -422,7 +451,7 @@ func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat stri
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if _, e := a.DB.ExecContext(ctx, `UPDATE download_queue SET status='failed',error_message=? WHERE id=? AND status='dispatching'`, "Prowlarr could not refresh expired release", qid); e != nil {
+			if _, e := a.DB.ExecContext(ctx, `UPDATE download_queue SET status='failed',error_message=? WHERE id=? AND status='dispatching'`, "Acquisition source could not refresh expired release", qid); e != nil {
 				return e
 			}
 			return fmt.Errorf("%w: %w", errTransferFailed, refreshErr)
@@ -439,7 +468,7 @@ func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat stri
 			}
 		}
 		if matched == nil || (!allowExcluded && matched.IsExcluded()) {
-			slog.WarnContext(ctx, "Prowlarr release no longer found after search refresh", "request_id", id, "queue_id", qid, "indexer_id", c.Release.IndexerID)
+			slog.WarnContext(ctx, "release no longer found after search refresh", "request_id", id, "queue_id", qid, "provider", clientID)
 			if _, e := a.DB.ExecContext(ctx, `UPDATE download_queue SET status='failed',error_message=? WHERE id=? AND status='dispatching'`, ErrReleaseNotFound.Error(), qid); e != nil {
 				return e
 			}
@@ -449,7 +478,7 @@ func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat stri
 			return e
 		}
 		c = *matched
-		err = a.Grab(ctx, c.Release)
+		err = a.Provider.Grab(ctx, c.Release)
 		if errors.Is(err, indexers.ErrReleaseExpired) {
 			err = ErrReleaseNotFound
 		}
@@ -458,8 +487,8 @@ func (a *Acquisition) dispatch(ctx context.Context, id int64, requestFormat stri
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		slog.WarnContext(ctx, "Prowlarr grab failed", "request_id", id, "queue_id", qid, "indexer_id", c.Release.IndexerID)
-		queueErrMsg := "Prowlarr could not grab this release"
+		slog.WarnContext(ctx, "acquisition grab failed", "request_id", id, "queue_id", qid, "provider", clientID)
+		queueErrMsg := "Acquisition source could not grab this release"
 		if errors.Is(err, ErrReleaseNotFound) {
 			queueErrMsg = ErrReleaseNotFound.Error()
 		}

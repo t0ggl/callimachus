@@ -17,7 +17,7 @@ import (
 
 func TestScoreCandidate(t *testing.T) {
 	c := ScoreCandidate(
-		indexers.ProwlarrRelease{Title: "Book EPUB 2024", Seeders: 10, Verified: true},
+		indexers.Release{Title: "Book EPUB 2024", Seeders: 10, Verified: true},
 		2024,
 		FormatEPUB,
 		Evaluation{Format: "epub", EbookPreferences: []string{"EPUB", "PDF"}},
@@ -25,11 +25,11 @@ func TestScoreCandidate(t *testing.T) {
 	if c.Score != 75 || c.Format != "epub" || c.Breakdown["format"] != 30 || c.Breakdown["seeders"] != 20 {
 		t.Fatalf("%+v", c)
 	}
-	if c := ScoreCandidate(indexers.ProwlarrRelease{Title: "Book"}, 0, "", Evaluation{}); c.Score != 0 {
+	if c := ScoreCandidate(indexers.Release{Title: "Book"}, 0, "", Evaluation{}); c.Score != 0 {
 		t.Fatal(c)
 	}
 	c = ScoreCandidate(
-		indexers.ProwlarrRelease{Title: "Book PDF", Seeders: 9},
+		indexers.Release{Title: "Book PDF", Seeders: 9},
 		0,
 		FormatEPUB,
 		Evaluation{Format: "pdf", EbookPreferences: []string{"EPUB", "PDF"}},
@@ -39,7 +39,7 @@ func TestScoreCandidate(t *testing.T) {
 	}
 	for _, proto := range []string{"usenet", "Usenet", "newznab"} {
 		usenet := ScoreCandidate(
-			indexers.ProwlarrRelease{Title: "Book EPUB", Protocol: proto, Seeders: 0},
+			indexers.Release{Title: "Book EPUB", Protocol: proto, Seeders: 0},
 			0,
 			FormatEPUB,
 			Evaluation{Format: "epub", EbookPreferences: []string{"EPUB", "PDF"}},
@@ -58,7 +58,7 @@ func TestScoreCandidate_FormatPreferencesAndExclusions(t *testing.T) {
 	var prev int
 	for i, fmtName := range prefs {
 		c := ScoreCandidate(
-			indexers.ProwlarrRelease{Title: "Single Book " + fmtName},
+			indexers.Release{Title: "Single Book " + fmtName},
 			0,
 			FormatEPUB,
 			Evaluation{Format: fmtName, EbookPreferences: prefs},
@@ -71,15 +71,15 @@ func TestScoreCandidate_FormatPreferencesAndExclusions(t *testing.T) {
 
 	// Reordering preferences changes scores accordingly.
 	reordered := []string{"pdf", "epub"}
-	pdfCand := ScoreCandidate(indexers.ProwlarrRelease{Title: "Book PDF"}, 0, FormatEPUB, Evaluation{Format: "pdf", EbookPreferences: reordered})
-	epubCand := ScoreCandidate(indexers.ProwlarrRelease{Title: "Book EPUB"}, 0, FormatEPUB, Evaluation{Format: "epub", EbookPreferences: reordered})
+	pdfCand := ScoreCandidate(indexers.Release{Title: "Book PDF"}, 0, FormatEPUB, Evaluation{Format: "pdf", EbookPreferences: reordered})
+	epubCand := ScoreCandidate(indexers.Release{Title: "Book EPUB"}, 0, FormatEPUB, Evaluation{Format: "epub", EbookPreferences: reordered})
 	if pdfCand.Breakdown["format"] <= epubCand.Breakdown["format"] {
 		t.Fatalf("reordered preference did not raise PDF (%d) above EPUB (%d)", pdfCand.Breakdown["format"], epubCand.Breakdown["format"])
 	}
 
 	// Disabled format gets format: -1000 only — no positive format points and no "quality" key.
 	disabled := ScoreCandidate(
-		indexers.ProwlarrRelease{Title: "Book AZW3", Seeders: 20},
+		indexers.Release{Title: "Book AZW3", Seeders: 20},
 		0,
 		FormatEPUB,
 		Evaluation{
@@ -96,15 +96,15 @@ func TestScoreCandidate_FormatPreferencesAndExclusions(t *testing.T) {
 	}
 
 	// Audiobook preference: M4B scores higher than MP3.
-	m4b := ScoreCandidate(indexers.ProwlarrRelease{Title: "Book M4B"}, 0, FormatM4B, Evaluation{Format: "m4b"})
-	mp3 := ScoreCandidate(indexers.ProwlarrRelease{Title: "Book MP3"}, 0, FormatM4B, Evaluation{Format: "mp3"})
+	m4b := ScoreCandidate(indexers.Release{Title: "Book M4B"}, 0, FormatM4B, Evaluation{Format: "m4b"})
+	mp3 := ScoreCandidate(indexers.Release{Title: "Book MP3"}, 0, FormatM4B, Evaluation{Format: "mp3"})
 	if m4b.Breakdown["format"] <= mp3.Breakdown["format"] {
 		t.Fatalf("M4B (%d) should score higher than MP3 (%d)", m4b.Breakdown["format"], mp3.Breakdown["format"])
 	}
 
 	// Multi-book release is marked down under multi-book and excluded.
 	multi := ScoreCandidate(
-		indexers.ProwlarrRelease{Title: "Philip.Pullman-His.Dark.Materials.01-03.His.Dark.Materials.(The.Golden.Compass.EPUB", Seeders: 50},
+		indexers.Release{Title: "Philip.Pullman-His.Dark.Materials.01-03.His.Dark.Materials.(The.Golden.Compass.EPUB", Seeders: 50},
 		0,
 		FormatEPUB,
 		Evaluation{Format: "epub", EbookPreferences: []string{"epub"}},
@@ -116,7 +116,7 @@ func TestScoreCandidate_FormatPreferencesAndExclusions(t *testing.T) {
 	// Unknown format leaves the format breakdown blank (not negative) for both eBook and audiobook requests.
 	for _, reqFmt := range []string{FormatEPUB, FormatM4B, FormatBoth} {
 		unknown := ScoreCandidate(
-			indexers.ProwlarrRelease{Title: "Single Book Without Format", Seeders: 10},
+			indexers.Release{Title: "Single Book Without Format", Seeders: 10},
 			0,
 			reqFmt,
 			Evaluation{EbookPreferences: []string{"epub", "pdf"}},
@@ -131,7 +131,7 @@ func TestScoreCandidate_FormatPreferencesAndExclusions(t *testing.T) {
 
 	// Definite format mismatches still score format=-1000.
 	audioForEbook := ScoreCandidate(
-		indexers.ProwlarrRelease{Title: "Book M4B", Seeders: 20},
+		indexers.Release{Title: "Book M4B", Seeders: 20},
 		0,
 		FormatEPUB,
 		Evaluation{Format: "m4b", EbookPreferences: []string{"epub"}},
@@ -140,7 +140,7 @@ func TestScoreCandidate_FormatPreferencesAndExclusions(t *testing.T) {
 		t.Fatalf("m4b for epub request should score format=-1000, got %+v", audioForEbook)
 	}
 	ebookForAudio := ScoreCandidate(
-		indexers.ProwlarrRelease{Title: "Book EPUB", Seeders: 20},
+		indexers.Release{Title: "Book EPUB", Seeders: 20},
 		0,
 		FormatM4B,
 		Evaluation{Format: "epub", EbookPreferences: []string{"epub"}},
@@ -162,16 +162,25 @@ func acquisitionFixture(t *testing.T) (*Acquisition, int64, *int, *int) {
 		t.Fatal(err)
 	}
 	searches, grabs := 0, 0
-	a := &Acquisition{DB: db, Search: func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
-		searches++
-		out := []indexers.ProwlarrRelease{}
-		for i := 0; i < 5; i++ {
-			out = append(out, indexers.ProwlarrRelease{GUID: fmt.Sprint(i), IndexerID: 1, Title: "Book EPUB", Seeders: i + 1})
-		}
-		return out, nil
-	}, Grab: func(context.Context, indexers.ProwlarrRelease) error { grabs++; return nil }, Evaluate: func(context.Context, indexers.ProwlarrRelease, string) (Evaluation, error) {
-		return Evaluation{Format: "epub", EbookPreferences: []string{"EPUB"}}, nil
-	}}
+	provider := &indexers.FuncProvider{
+		ProviderName: "mock",
+		SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
+			searches++
+			out := []indexers.Release{}
+			for i := 0; i < 5; i++ {
+				out = append(out, indexers.Release{Provider: "mock", ID: fmt.Sprintf("1:%d", i), TaskID: fmt.Sprint(i), Title: "Book EPUB", Seeders: i + 1})
+			}
+			return out, nil
+		},
+		GrabFunc: func(context.Context, indexers.Release) error { grabs++; return nil },
+	}
+	a := &Acquisition{
+		DB:       db,
+		Provider: provider,
+		Evaluate: func(context.Context, indexers.Release, string) (Evaluation, error) {
+			return Evaluation{Format: "epub", EbookPreferences: []string{"EPUB"}}, nil
+		},
+	}
 	return a, r.ID, &searches, &grabs
 }
 func mustExec(t *testing.T, a *Acquisition, q string, args ...any) {
@@ -183,7 +192,7 @@ func mustExec(t *testing.T, a *Acquisition, q string, args ...any) {
 func TestFallbackCeilingAndPermanentPenalty(t *testing.T) {
 	a, id, _, grabs := acquisitionFixture(t)
 	ctx := context.Background()
-	a.Grab = func(context.Context, indexers.ProwlarrRelease) error { *grabs++; return fmt.Errorf("failed") }
+	a.Provider.(*indexers.FuncProvider).GrabFunc = func(context.Context, indexers.Release) error { *grabs++; return fmt.Errorf("failed") }
 	if err := a.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +238,7 @@ func TestAsyncFailureAndSuccessRetention(t *testing.T) {
 	}
 	mustExec(t, a, `UPDATE download_queue SET status='failed'`)
 	// Reconstruct the engine to ensure the ceiling and exclusions survive restarts.
-	b := &Acquisition{DB: a.DB, Search: a.Search, Grab: a.Grab, Evaluate: a.Evaluate}
+	b := &Acquisition{DB: a.DB, Provider: a.Provider, Evaluate: a.Evaluate}
 	if err := b.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +281,7 @@ func TestAsyncFailureAndSuccessRetention(t *testing.T) {
 func TestNoPositiveCandidatesDailyRecheck(t *testing.T) {
 	a, id, searches, grabs := acquisitionFixture(t)
 	ctx := context.Background()
-	a.Evaluate = func(context.Context, indexers.ProwlarrRelease, string) (Evaluation, error) {
+	a.Evaluate = func(context.Context, indexers.Release, string) (Evaluation, error) {
 		return Evaluation{Exclusions: map[string]string{"format": "not allowed"}}, nil
 	}
 	for i := 0; i < 2; i++ {
@@ -335,19 +344,24 @@ func TestManualOverrideAndCandidateAuthorization(t *testing.T) {
 
 func TestHighestPositiveCandidateWins(t *testing.T) {
 	a, id, _, grabs := acquisitionFixture(t)
-	a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
-		return []indexers.ProwlarrRelease{{GUID: "low", IndexerID: 1, Title: "Book EPUB"}, {GUID: "best", IndexerID: 1, Title: "Book EPUB", Seeders: 100, Verified: true}, {GUID: "excluded", IndexerID: 1, Title: "foreign EPUB", Seeders: 200}}, nil
+	fp := a.Provider.(*indexers.FuncProvider)
+	fp.SearchFunc = func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
+		return []indexers.Release{
+			{ID: "1:low", TaskID: "low", Title: "Book EPUB"},
+			{ID: "1:best", TaskID: "best", Title: "Book EPUB", Seeders: 100, Verified: true},
+			{ID: "1:excluded", TaskID: "excluded", Title: "foreign EPUB", Seeders: 200},
+		}, nil
 	}
-	a.Evaluate = func(_ context.Context, r indexers.ProwlarrRelease, _ string) (Evaluation, error) {
-		if r.GUID == "excluded" {
+	a.Evaluate = func(_ context.Context, r indexers.Release, _ string) (Evaluation, error) {
+		if r.TaskID == "excluded" {
 			return Evaluation{Format: "epub", EbookPreferences: []string{"EPUB"}, Exclusions: map[string]string{"language": "foreign"}}, nil
 		}
 		return Evaluation{Format: "epub", EbookPreferences: []string{"EPUB"}}, nil
 	}
-	a.Grab = func(_ context.Context, r indexers.ProwlarrRelease) error {
+	fp.GrabFunc = func(_ context.Context, r indexers.Release) error {
 		*grabs++
-		if r.GUID != "best" {
-			t.Fatalf("selected %s", r.GUID)
+		if r.TaskID != "best" {
+			t.Fatalf("selected %s", r.TaskID)
 		}
 		return nil
 	}
@@ -370,8 +384,8 @@ func TestFailurePenaltyMakesMaximumScoreNegative(t *testing.T) {
 	a, id, _, _ := acquisitionFixture(t)
 	ctx := context.Background()
 	mustExec(t, a, `UPDATE book_requests SET year=2024 WHERE id=?`, id)
-	a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
-		return []indexers.ProwlarrRelease{{GUID: "max", IndexerID: 1, Title: "Book EPUB 2024", Seeders: 50, Verified: true}}, nil
+	a.Provider.(*indexers.FuncProvider).SearchFunc = func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
+		return []indexers.Release{{ID: "1:max", TaskID: "max", Title: "Book EPUB 2024", Seeders: 50, Verified: true}}, nil
 	}
 	if err := a.Refresh(ctx, id); err != nil {
 		t.Fatal(err)
@@ -389,14 +403,15 @@ func TestFailurePenaltyMakesMaximumScoreNegative(t *testing.T) {
 func TestManualDownloadOverridesExclusionsWhileAutoRequiresPositiveScore(t *testing.T) {
 	a, id, _, grabs := acquisitionFixture(t)
 	ctx := context.Background()
-	a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
-		return []indexers.ProwlarrRelease{
-			{GUID: "excluded", IndexerID: 1, Title: "Book AZW3 Oversized", Size: 200 * 1024 * 1024, Seeders: 10},
-			{GUID: "zero", IndexerID: 1, Title: "Book Unknown"},
+	fp := a.Provider.(*indexers.FuncProvider)
+	fp.SearchFunc = func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
+		return []indexers.Release{
+			{ID: "1:excluded", TaskID: "excluded", Title: "Book AZW3 Oversized", Size: 200 * 1024 * 1024, Seeders: 10},
+			{ID: "1:zero", TaskID: "zero", Title: "Book Unknown"},
 		}, nil
 	}
-	a.Evaluate = func(_ context.Context, r indexers.ProwlarrRelease, _ string) (Evaluation, error) {
-		if r.GUID == "excluded" {
+	a.Evaluate = func(_ context.Context, r indexers.Release, _ string) (Evaluation, error) {
+		if r.TaskID == "excluded" {
 			return Evaluation{
 				Format:           "azw3",
 				EbookPreferences: []string{"epub"},
@@ -409,9 +424,9 @@ func TestManualDownloadOverridesExclusionsWhileAutoRequiresPositiveScore(t *test
 		return Evaluation{EbookPreferences: []string{"epub"}}, nil
 	}
 	var grabbed string
-	a.Grab = func(_ context.Context, r indexers.ProwlarrRelease) error {
+	fp.GrabFunc = func(_ context.Context, r indexers.Release) error {
 		*grabs++
-		grabbed = r.GUID
+		grabbed = r.TaskID
 		return nil
 	}
 
@@ -428,33 +443,34 @@ func TestManualDownloadOverridesExclusionsWhileAutoRequiresPositiveScore(t *test
 		t.Fatalf("manual download of excluded candidate failed: %v", err)
 	}
 	if *grabs != 1 || grabbed != "excluded" {
-		t.Fatalf("expected manual grab of excluded candidate, got grabs=%d guid=%q", *grabs, grabbed)
+		t.Fatalf("expected manual grab of excluded candidate, got grabs=%d task=%q", *grabs, grabbed)
 	}
 }
 
 func TestDownloadRetriesExpiredReleaseAfterRefresh(t *testing.T) {
-	t.Run("succeeds on retry when same guid is still present and refreshes list", func(t *testing.T) {
+	t.Run("succeeds on retry when same id is still present and refreshes list", func(t *testing.T) {
 		a, id, searches, grabs := acquisitionFixture(t)
 		ctx := context.Background()
-		a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
+		fp := a.Provider.(*indexers.FuncProvider)
+		fp.SearchFunc = func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
 			*searches++
 			if *searches == 1 {
-				return []indexers.ProwlarrRelease{
-					{GUID: "g1", IndexerID: 1, Title: "Book EPUB", Seeders: 10},
+				return []indexers.Release{
+					{ID: "1:g1", TaskID: "g1", Title: "Book EPUB", Seeders: 10},
 				}, nil
 			}
-			return []indexers.ProwlarrRelease{
-				{GUID: "g1", IndexerID: 1, Title: "Book EPUB", Seeders: 25},
-				{GUID: "g2", IndexerID: 1, Title: "Book EPUB New", Seeders: 50},
+			return []indexers.Release{
+				{ID: "1:g1", TaskID: "g1", Title: "Book EPUB", Seeders: 25},
+				{ID: "1:g2", TaskID: "g2", Title: "Book EPUB New", Seeders: 50},
 			}, nil
 		}
-		a.Grab = func(_ context.Context, r indexers.ProwlarrRelease) error {
+		fp.GrabFunc = func(_ context.Context, r indexers.Release) error {
 			*grabs++
 			if *grabs == 1 {
-				return fmt.Errorf("prowlarr grab: HTTP 404: %w", indexers.ErrReleaseExpired)
+				return fmt.Errorf("source grab: HTTP 404: %w", indexers.ErrReleaseExpired)
 			}
-			if r.GUID != "g1" {
-				t.Fatalf("expected retry with guid g1, got %q", r.GUID)
+			if r.TaskID != "g1" {
+				t.Fatalf("expected retry with task g1, got %q", r.TaskID)
 			}
 			return nil
 		}
@@ -492,23 +508,23 @@ func TestDownloadRetriesExpiredReleaseAfterRefresh(t *testing.T) {
 	t.Run("returns meaningful error and refreshed candidates when release disappears or still 404s", func(t *testing.T) {
 		for _, tc := range []struct {
 			name            string
-			secondSearch    []indexers.ProwlarrRelease
+			secondSearch    []indexers.Release
 			wantGrabs       int
 			wantCandidateID string
 		}{
 			{
 				name: "missing from refreshed search",
-				secondSearch: []indexers.ProwlarrRelease{
-					{GUID: "g-new", IndexerID: 1, Title: "Book EPUB Fresh", Seeders: 40},
+				secondSearch: []indexers.Release{
+					{ID: "1:g-new", TaskID: "g-new", Title: "Book EPUB Fresh", Seeders: 40},
 				},
 				wantGrabs:       1,
 				wantCandidateID: "1:g-new",
 			},
 			{
 				name: "present in refreshed search but grab still 404s",
-				secondSearch: []indexers.ProwlarrRelease{
-					{GUID: "g1", IndexerID: 1, Title: "Book EPUB", Seeders: 10},
-					{GUID: "g-new", IndexerID: 1, Title: "Book EPUB Fresh", Seeders: 40},
+				secondSearch: []indexers.Release{
+					{ID: "1:g1", TaskID: "g1", Title: "Book EPUB", Seeders: 10},
+					{ID: "1:g-new", TaskID: "g-new", Title: "Book EPUB Fresh", Seeders: 40},
 				},
 				wantGrabs:       2,
 				wantCandidateID: "1:g-new",
@@ -517,19 +533,20 @@ func TestDownloadRetriesExpiredReleaseAfterRefresh(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				a, id, searches, grabs := acquisitionFixture(t)
 				ctx := context.Background()
-				a.Search = func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
+				fp := a.Provider.(*indexers.FuncProvider)
+				fp.SearchFunc = func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
 					*searches++
 					if *searches == 1 {
-						return []indexers.ProwlarrRelease{
-							{GUID: "g1", IndexerID: 1, Title: "Book EPUB", Seeders: 10},
+						return []indexers.Release{
+							{ID: "1:g1", TaskID: "g1", Title: "Book EPUB", Seeders: 10},
 						}, nil
 					}
 					return tc.secondSearch, nil
 				}
-				a.Grab = func(_ context.Context, r indexers.ProwlarrRelease) error {
+				fp.GrabFunc = func(_ context.Context, r indexers.Release) error {
 					*grabs++
-					if r.GUID == "g1" {
-						return fmt.Errorf("prowlarr grab: HTTP 404: %w", indexers.ErrReleaseExpired)
+					if r.TaskID == "g1" {
+						return fmt.Errorf("source grab: HTTP 404: %w", indexers.ErrReleaseExpired)
 					}
 					return nil
 				}
@@ -591,9 +608,9 @@ func TestDownloadDoesNotRetryNon404Errors(t *testing.T) {
 	if err := a.Refresh(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	a.Grab = func(context.Context, indexers.ProwlarrRelease) error {
+	a.Provider.(*indexers.FuncProvider).GrabFunc = func(context.Context, indexers.Release) error {
 		*grabs++
-		return errors.New("prowlarr grab: HTTP 500")
+		return errors.New("source grab: HTTP 500")
 	}
 	if err := a.Download(ctx, id, "1:0"); err == nil {
 		t.Fatal("expected grab error")
@@ -650,5 +667,42 @@ func TestDownloadReturnsActiveStatusAndConflictOnDuplicate(t *testing.T) {
 	}
 	if len(conflictBody.Candidates) == 0 || conflictBody.Candidates[0].Status != "queued" {
 		t.Fatalf("expected conflict response to include active candidate status, got %+v", conflictBody.Candidates)
+	}
+}
+
+func TestInvalidCachedCandidatesAreEvicted(t *testing.T) {
+	a, id, searches, grabs := acquisitionFixture(t)
+	ctx := context.Background()
+
+	// Seed legacy / invalid cached candidates (missing provider/id and incompatible categories shape)
+	// and mark the request as recently searched.
+	mustExec(t, a, `UPDATE book_requests SET searched_at=CURRENT_TIMESTAMP WHERE id=?`, id)
+	mustExec(t, a, `INSERT INTO acquisition_candidates(request_id,release_key,release_json,score_json,score,format) VALUES
+		(?,'legacy-1','{"guid":"g1","indexerId":1,"title":"Book EPUB","categories":[{"id":7020}]}','{}',30,'epub'),
+		(?,'missing-provider','{"id":"1:g2","title":"Book EPUB"}','{}',20,'epub')`, id, id)
+
+	cs, err := a.Candidates(ctx, id)
+	if err != nil {
+		t.Fatalf("Candidates: %v", err)
+	}
+	if len(cs) != 0 {
+		t.Fatalf("expected invalid cached candidates to be evicted, got %+v", cs)
+	}
+
+	var remaining int
+	if err := a.DB.QueryRow(`SELECT COUNT(*) FROM acquisition_candidates WHERE request_id=?`, id).Scan(&remaining); err != nil || remaining != 0 {
+		t.Fatalf("expected 0 rows in acquisition_candidates, got %d (err=%v)", remaining, err)
+	}
+	var searchedAt *string
+	if err := a.DB.QueryRow(`SELECT searched_at FROM book_requests WHERE id=?`, id).Scan(&searchedAt); err != nil || searchedAt != nil {
+		t.Fatalf("expected searched_at to be cleared after cache eviction, got %v (err=%v)", searchedAt, err)
+	}
+
+	// Next Tick treats it as a cache miss, searches, and dispatches a fresh valid candidate.
+	if err := a.Tick(ctx); err != nil {
+		t.Fatalf("Tick: %v", err)
+	}
+	if *searches != 1 || *grabs != 1 {
+		t.Fatalf("expected fresh search & grab after eviction, got searches=%d grabs=%d", *searches, *grabs)
 	}
 }

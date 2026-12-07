@@ -77,10 +77,10 @@ func TestLibraryScanDiscoveryAndMissingFiles(t *testing.T) {
 	if err != nil || book.Monitored || book.AudiobookMonitored {
 		t.Fatalf("scan enabled book monitoring: %+v, %v", book, err)
 	}
-	s.acquisition = &requests.Acquisition{DB: db, Search: func(context.Context, string, string) ([]indexers.ProwlarrRelease, error) {
+	s.acquisition = &requests.Acquisition{DB: db, Provider: indexers.FuncProvider{SearchFunc: func(context.Context, indexers.SearchRequest) ([]indexers.Release, error) {
 		t.Fatal("scan triggered an automatic release search")
 		return nil, nil
-	}}
+	}}}
 	if err := s.newCatalogMonitor().Tick(ctx, time.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -112,15 +112,15 @@ func TestUpgradeDispatchRetainsLibraryEdition(t *testing.T) {
 		`INSERT INTO books(id,author_id,title) VALUES('b','a','Book')`,
 		`INSERT INTO book_editions(id,book_id,format) VALUES('e','b','epub')`,
 		`INSERT INTO book_requests(id,user_id,book_id,title,author,format,status) VALUES(1,'u','b','Book','Author','epub','available')`,
-		`INSERT INTO acquisition_candidates(request_id,release_key,release_json,score_json,score,format) VALUES(1,'1:release','{"guid":"release","indexerId":1,"title":"Author - Book EPUB","protocol":"torrent"}','{}',10,'epub')`,
+		`INSERT INTO acquisition_candidates(request_id,release_key,release_json,score_json,score,format) VALUES(1,'1:release','{"provider":"mock","id":"1:release","taskId":"release","title":"Author - Book EPUB","protocol":"torrent"}','{}',10,'epub')`,
 	} {
 		if _, err := db.Exec(query); err != nil {
 			t.Fatal(err)
 		}
 	}
-	a := &requests.Acquisition{DB: db, Evaluate: func(context.Context, indexers.ProwlarrRelease, string) (requests.Evaluation, error) {
+	a := &requests.Acquisition{DB: db, Evaluate: func(context.Context, indexers.Release, string) (requests.Evaluation, error) {
 		return requests.Evaluation{Format: "epub", EbookPreferences: []string{"epub"}}, nil
-	}, Grab: func(context.Context, indexers.ProwlarrRelease) error { return nil }}
+	}, Provider: indexers.FuncProvider{GrabFunc: func(context.Context, indexers.Release) error { return nil }}}
 	if err := a.Download(context.Background(), 1, "1:release"); err != nil {
 		t.Fatal(err)
 	}
