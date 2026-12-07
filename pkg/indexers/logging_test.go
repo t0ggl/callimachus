@@ -17,21 +17,15 @@ func TestSyncLogsExcludeCredentials(t *testing.T) {
 	const key = "private-prowlarr-key"
 	mock := testutil.NewMockTransport()
 	mock.RegisterString("/api/v1/indexer", 200, `[{"id":2,"name":"Mock","protocol":"torrent","enable":true}]`, nil)
-	mock.RegisterError("/2/api", errors.New("transport failed"))
 	client := indexers.NewProwlarrClient("https://prowlarr.test", key, mock.Client())
 	if _, err := client.SyncIndexers(ctx, db); err != nil {
-		t.Fatal(err)
-	}
-	syncer := indexers.NewSyncer(db, indexers.SyncerConfig{HTTPClient: mock.Client()})
-	if _, err := syncer.SyncOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
 	mock.RegisterError("/api/v1/indexer", errors.New("transport failed"))
 	if _, err := client.SyncIndexers(ctx, db); err == nil {
 		t.Fatal("expected Prowlarr sync failure")
 	}
-	for _, event := range []string{"Prowlarr indexer sync started", "Prowlarr indexer sync completed", "Prowlarr indexer sync could not fetch indexers",
-		"indexer sync started", "indexer sync could not fetch releases", "indexer sync completed"} {
+	for _, event := range []string{"Prowlarr indexer sync started", "Prowlarr indexer sync completed", "Prowlarr indexer sync could not fetch indexers"} {
 		if !strings.Contains(logs.String(), event) {
 			t.Errorf("missing log event %q", event)
 		}

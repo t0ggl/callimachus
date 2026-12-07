@@ -684,7 +684,6 @@ describe('App Integration', () => {
             library: {
               rootPath: './books',
               stagingPollInterval: '5s',
-              indexerSyncInterval: '15m0s',
               bundleSeriesInLibrary: currentBundle,
             },
             qualityProfile: {

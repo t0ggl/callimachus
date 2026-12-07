@@ -153,7 +153,6 @@ type APILibrarySettings struct {
 	CompletedDownloadRoot string `json:"completedDownloadRoot"`
 	RootPath              string `json:"rootPath"`
 	StagingPollInterval   string `json:"stagingPollInterval"`
-	IndexerSyncInterval   string `json:"indexerSyncInterval"`
 	BundleSeriesInLibrary bool   `json:"bundleSeriesInLibrary"`
 }
 
@@ -204,7 +203,6 @@ type APISettingsUpdateRequest struct {
 		IntakeRoot            *string `json:"intakeRoot"`
 		IntakePollInterval    *string `json:"intakePollInterval"`
 		StagingPollInterval   *string `json:"stagingPollInterval"`
-		IndexerSyncInterval   *string `json:"indexerSyncInterval"`
 		BundleSeriesInLibrary *bool   `json:"bundleSeriesInLibrary"`
 	} `json:"library"`
 	Prowlarr *struct {
@@ -710,7 +708,6 @@ func (s *Server) buildSettingsResponse(ctx context.Context, resolved *config.Res
 		RootPath:              cfg.LibraryRoot,
 		CompletedDownloadRoot: cfg.CompletedDownloadRoot,
 		StagingPollInterval:   cfg.StagingPollInterval.String(),
-		IndexerSyncInterval:   cfg.IndexerSyncInterval.String(),
 		BundleSeriesInLibrary: cfg.BundleSeriesInLibrary,
 	}
 
@@ -896,9 +893,6 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Library.StagingPollInterval != nil {
 			updates[config.KeyStagingPollInterval] = *req.Library.StagingPollInterval
-		}
-		if req.Library.IndexerSyncInterval != nil {
-			updates[config.KeyIndexerSyncInterval] = *req.Library.IndexerSyncInterval
 		}
 		if req.Library.BundleSeriesInLibrary != nil {
 			updates[config.KeyBundleSeriesInLibrary] = strconv.FormatBool(*req.Library.BundleSeriesInLibrary)

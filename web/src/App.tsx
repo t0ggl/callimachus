@@ -87,7 +87,6 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
   const [librarySettings, setLibrarySettings] = useState<LibrarySettings>({
     rootPath: './books',
     stagingPollInterval: '5s',
-    indexerSyncInterval: '15m0s',
     bundleSeriesInLibrary: true,
   });
   const [prowlarrSettings, setProwlarrSettings] = useState<ProwlarrSettings>({

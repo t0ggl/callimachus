@@ -1,3 +1,4 @@
+// Package indexers provides Prowlarr indexer synchronization, search, and release grabbing.
 package indexers
 
 import (
@@ -17,6 +18,20 @@ import (
 
 	"github.com/t0ggl/callimachus/pkg/database"
 )
+
+// Torznab / Newznab standard category IDs for books and audiobooks.
+const (
+	CategoryAudio          = 3000
+	CategoryAudioAudiobook = 3030
+	CategoryBooks          = 7000
+	CategoryBooksMagazines = 7010
+	CategoryBooksEBook     = 7020
+	CategoryBooksComics    = 7030
+	CategoryBooksTechnical = 7040
+)
+
+// DefaultCategories are the default categories queried for book & audiobook acquisition.
+var DefaultCategories = []int{CategoryBooks, CategoryBooksEBook, CategoryAudioAudiobook}
 
 // DBTX is the common interface satisfied by *sql.DB, *sql.Tx, and *database.DB.
 type DBTX interface {

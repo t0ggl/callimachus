@@ -97,7 +97,6 @@ func TestSettingsAPI_AdminOnlyRBAC(t *testing.T) {
 		LibraryPath:         tempDir,
 		Host:                "127.0.0.1",
 		Port:                0,
-		IndexerSyncInterval: 1 * time.Hour,
 		StagingPollInterval: 1 * time.Hour,
 	})
 	if err != nil {

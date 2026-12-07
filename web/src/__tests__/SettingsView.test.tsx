@@ -12,7 +12,6 @@ import type {
 const baseLibrary: LibrarySettings = {
   rootPath: '/env/books',
   stagingPollInterval: '5s',
-  indexerSyncInterval: '15m0s',
 };
 
 const baseProwlarr: ProwlarrSettings = {
@@ -161,7 +160,6 @@ describe('SettingsView Environment Overrides', () => {
       intakeRoot: "",
       intakePollInterval: "30s",
       stagingPollInterval: '15s',
-      indexerSyncInterval: '15m0s',
       bundleSeriesInLibrary: true,
     });
     expect(payload.library.rootPath).toBeUndefined();

@@ -38,7 +38,6 @@ export interface SettingsUpdatePayload {
     intakeRoot?: string;
     intakePollInterval?: string;
     stagingPollInterval?: string;
-    indexerSyncInterval?: string;
     bundleSeriesInLibrary?: boolean;
   };
   prowlarr?: {
@@ -75,7 +74,6 @@ interface SettingsViewProps {
 const DEFAULT_LIBRARY: LibrarySettings = {
   rootPath: './books',
   stagingPollInterval: '5s',
-  indexerSyncInterval: '15m0s',
   bundleSeriesInLibrary: true,
 };
 
@@ -372,9 +370,6 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         ...(!isOverridden('library_root') ? { rootPath: librarySettings.rootPath } : {}),
         ...(!isOverridden('staging_poll_interval')
           ? { stagingPollInterval: librarySettings.stagingPollInterval }
-          : {}),
-        ...(!isOverridden('indexer_sync_interval')
-          ? { indexerSyncInterval: librarySettings.indexerSyncInterval }
           : {}),
         ...(!isOverridden('bundle_series_in_library')
           ? { bundleSeriesInLibrary: librarySettings.bundleSeriesInLibrary ?? true }
@@ -954,46 +949,24 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="staging-poll-interval" className="block text-zinc-400 font-medium">
-                    Staging Poll Interval
-                  </label>
-                  <OverrideBadge settingKey="staging_poll_interval" />
-                </div>
-                <input
-                  id="staging-poll-interval"
-                  type="text"
-                  value={librarySettings.stagingPollInterval}
-                  disabled={isOverridden('staging_poll_interval')}
-                  onChange={(e) =>
-                    setLibrarySettings((prev) => ({ ...prev, stagingPollInterval: e.target.value }))
-                  }
-                  className={inputClass(isOverridden('staging_poll_interval'))}
-                />
-                <OverrideNote settingKey="staging_poll_interval" />
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label htmlFor="staging-poll-interval" className="block text-zinc-400 font-medium">
+                  Staging Poll Interval
+                </label>
+                <OverrideBadge settingKey="staging_poll_interval" />
               </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label htmlFor="indexer-sync-interval" className="block text-zinc-400 font-medium">
-                    Indexer Sync Interval
-                  </label>
-                  <OverrideBadge settingKey="indexer_sync_interval" />
-                </div>
-                <input
-                  id="indexer-sync-interval"
-                  type="text"
-                  value={librarySettings.indexerSyncInterval}
-                  disabled={isOverridden('indexer_sync_interval')}
-                  onChange={(e) =>
-                    setLibrarySettings((prev) => ({ ...prev, indexerSyncInterval: e.target.value }))
-                  }
-                  className={inputClass(isOverridden('indexer_sync_interval'))}
-                />
-                <OverrideNote settingKey="indexer_sync_interval" />
-              </div>
+              <input
+                id="staging-poll-interval"
+                type="text"
+                value={librarySettings.stagingPollInterval}
+                disabled={isOverridden('staging_poll_interval')}
+                onChange={(e) =>
+                  setLibrarySettings((prev) => ({ ...prev, stagingPollInterval: e.target.value }))
+                }
+                className={inputClass(isOverridden('staging_poll_interval'))}
+              />
+              <OverrideNote settingKey="staging_poll_interval" />
             </div>
 
             <div>
