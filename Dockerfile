@@ -14,7 +14,7 @@ COPY web ./web
 RUN make build-frontend
 
 # Stage 2: Build Go Server & Worker
-FROM --platform=$BUILDPLATFORM golang:1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5 AS backend-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5@sha256:ccd523e6cd65ed286bca5101102192dae1e801ee758c6a9cc4fe2555664e460c AS backend-builder
 WORKDIR /app
 
 COPY Makefile go.mod go.sum ./
