@@ -81,7 +81,8 @@ type Server struct {
 	maintenance         config.MaintenanceConfig
 	maintenanceDone     chan struct{}
 	fallbackAuth        *auth.FallbackAuthenticator
-	prowlarrHTTPClient  *http.Client
+	prowlarrHTTPClient     *http.Client
+	annasArchiveHTTPClient *http.Client
 	coverHTTPClient     *http.Client
 	stagingMon          *downloaders.StagingMonitor
 	intakeWake          chan struct{}

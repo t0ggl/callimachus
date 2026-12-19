@@ -363,6 +363,13 @@ export interface ProwlarrSettings {
   syncInterval: string;
 }
 
+export interface AnnasArchiveSettings {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey?: string;
+  apiKeyConfigured: boolean;
+}
+
 export interface MetadataSettings {
   google_books_api_key?: string;
   hardcover_api_key?: string;

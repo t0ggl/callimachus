@@ -21,6 +21,7 @@ import {
   LogLevel,
   MetadataSettings,
   ProwlarrSettings,
+  AnnasArchiveSettings,
   QualityProfile,
   SettingsOverridesMap,
   UserProfile,
@@ -94,6 +95,12 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
     apiKey: '',
     apiKeyConfigured: false,
     syncInterval: '1h0m0s',
+  });
+  const [annasArchiveSettings, setAnnasArchiveSettings] = useState<AnnasArchiveSettings>({
+    enabled: false,
+    baseUrl: 'https://annas-archive.org',
+    apiKey: '',
+    apiKeyConfigured: false,
   });
   const [qualityProfile, setQualityProfile] = useState<QualityProfile>({
     id: 'default',
@@ -259,6 +266,9 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
     }
     if (data.prowlarr) {
       setProwlarrSettings((prev) => ({ ...prev, ...data.prowlarr }));
+    }
+    if (data.annasArchive) {
+      setAnnasArchiveSettings((prev) => ({ ...prev, ...data.annasArchive }));
     }
     if (data.qualityProfile) {
       setQualityProfile((prev) => ({
@@ -536,6 +546,7 @@ export const App: React.FC<AppProps> = ({ initialView = 'catalog' }) => {
               metadata={metadataSettings}
               librarySettings={librarySettings}
               prowlarrSettings={prowlarrSettings}
+              annasArchiveSettings={annasArchiveSettings}
               qualityProfile={qualityProfile}
               logLevel={logLevel}
               defaultSearchFormat={defaultSearchFormat}
