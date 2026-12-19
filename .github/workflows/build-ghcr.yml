@@ -115,6 +115,7 @@ jobs:
             type=semver,pattern={{version}},value=${{ steps.release.outputs.tag }}
             type=semver,pattern={{major}}.{{minor}},value=${{ steps.release.outputs.tag }}
             type=semver,pattern={{major}},value=${{ steps.release.outputs.tag }}
+            type=ref,event=pr
             type=sha,format=short
             type=ref,event=branch
 
@@ -125,7 +126,7 @@ jobs:
           context: .
           file: ./Dockerfile
           platforms: ${{ inputs.platforms || 'linux/amd64,linux/arm64' }}
-          push: ${{ steps.release.outputs.tag != '' || github.event_name == 'workflow_dispatch' }}
+          push: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) || steps.release.outputs.tag != '' || github.event_name == 'workflow_dispatch' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
