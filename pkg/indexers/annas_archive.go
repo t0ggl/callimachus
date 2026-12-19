@@ -375,6 +375,7 @@ func (c *AnnasArchiveClient) downloadSingleMirror(ctx context.Context, mirrorURL
 		_ = os.Remove(tmpPath)
 	}
 
+	// nosemgrep: go.lang.security.audit.crypto.use_of_weak_crypto.use-of-md5 -- Anna's Archive identifies and verifies downloads by MD5 checksum.
 	hasher := md5.New() //nolint:gosec // Anna's Archive verifies file integrity by MD5.
 	writer := io.MultiWriter(tmpFile, hasher)
 	written, err := io.Copy(writer, io.LimitReader(resp.Body, maxAnnasDownloadSize+1))
