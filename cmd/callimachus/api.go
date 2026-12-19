@@ -163,6 +163,13 @@ type APIProwlarrSettings struct {
 	SyncInterval     string `json:"syncInterval"`
 }
 
+type APIAnnasArchiveSettings struct {
+	Enabled          bool   `json:"enabled"`
+	BaseURL          string `json:"baseUrl"`
+	APIKey           string `json:"apiKey"`
+	APIKeyConfigured bool   `json:"apiKeyConfigured"`
+}
+
 type APIMetadataSettings struct {
 	GoogleBooksAPIKey  string `json:"google_books_api_key"`
 	HardcoverAPIKey    string `json:"hardcover_api_key"`
@@ -189,6 +196,7 @@ type APISettingsResponse struct {
 	Indexers            []APIIndexerConfig             `json:"indexers"`
 	Library             APILibrarySettings             `json:"library"`
 	Prowlarr            APIProwlarrSettings            `json:"prowlarr"`
+	AnnasArchive        APIAnnasArchiveSettings        `json:"annasArchive"`
 	QualityProfile      APIQualityProfileSettings      `json:"qualityProfile"`
 	Overrides           map[string]config.OverrideInfo `json:"overrides"`
 }
@@ -210,6 +218,11 @@ type APISettingsUpdateRequest struct {
 		APIKey       *string `json:"apiKey"`
 		SyncInterval *string `json:"syncInterval"`
 	} `json:"prowlarr"`
+	AnnasArchive *struct {
+		Enabled *bool   `json:"enabled"`
+		BaseURL *string `json:"baseUrl"`
+		APIKey  *string `json:"apiKey"`
+	} `json:"annasArchive"`
 	QualityProfile *struct {
 		ConvertEbooks          *bool     `json:"convertEbooks"`
 		EbookTargetFormat      *string   `json:"ebookTargetFormat"`
@@ -722,6 +735,12 @@ func (s *Server) buildSettingsResponse(ctx context.Context, resolved *config.Res
 		APIKeyConfigured: cfg.ProwlarrAPIKey != "",
 		SyncInterval:     cfg.ProwlarrSyncInterval.String(),
 	}
+	resp.AnnasArchive = APIAnnasArchiveSettings{
+		Enabled:          cfg.AnnasArchiveEnabled,
+		BaseURL:          cfg.AnnasArchiveBaseURL,
+		APIKey:           cfg.AnnasArchiveAPIKey,
+		APIKeyConfigured: cfg.AnnasArchiveAPIKey != "",
+	}
 
 	// Quality Profile
 	resp.QualityProfile = APIQualityProfileSettings{
@@ -908,6 +927,18 @@ func (s *Server) handleUpdateSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Prowlarr.SyncInterval != nil {
 			updates[config.KeyProwlarrSyncInterval] = *req.Prowlarr.SyncInterval
+		}
+	}
+
+	if req.AnnasArchive != nil {
+		if req.AnnasArchive.Enabled != nil {
+			updates[config.KeyAnnasArchiveEnabled] = strconv.FormatBool(*req.AnnasArchive.Enabled)
+		}
+		if req.AnnasArchive.BaseURL != nil {
+			updates[config.KeyAnnasArchiveBaseURL] = *req.AnnasArchive.BaseURL
+		}
+		if req.AnnasArchive.APIKey != nil {
+			updates[config.KeyAnnasArchiveAPIKey] = *req.AnnasArchive.APIKey
 		}
 	}
 

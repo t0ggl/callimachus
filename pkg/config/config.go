@@ -30,6 +30,9 @@ const (
 	KeyProwlarrURL            = "prowlarr_url"
 	KeyProwlarrAPIKey         = "prowlarr_api_key"
 	KeyProwlarrSyncInterval   = "prowlarr_sync_interval"
+	KeyAnnasArchiveEnabled    = "annas_archive_enabled"
+	KeyAnnasArchiveBaseURL    = "annas_archive_base_url"
+	KeyAnnasArchiveAPIKey     = "annas_archive_api_key"
 	KeyIntakeRoot             = "intake_root"
 	KeyIntakePollInterval     = "intake_poll_interval"
 	KeyStagingPollInterval    = "staging_poll_interval"
@@ -98,6 +101,9 @@ var registry = []SettingSpec{
 	{Key: KeyProwlarrURL, Kind: KindString},
 	{Key: KeyProwlarrAPIKey, Kind: KindString, Secret: true},
 	{Key: KeyProwlarrSyncInterval, Kind: KindDuration, Default: "1h"},
+	{Key: KeyAnnasArchiveEnabled, Kind: KindBool, Default: "false"},
+	{Key: KeyAnnasArchiveBaseURL, Kind: KindString, Default: "https://annas-archive.org"},
+	{Key: KeyAnnasArchiveAPIKey, Kind: KindString, Secret: true},
 	{Key: KeyIntakeRoot, Kind: KindString},
 	{Key: KeyIntakePollInterval, Kind: KindDuration, Default: "30s"},
 	{Key: KeyStagingPollInterval, Kind: KindDuration, Default: "5s"},
@@ -154,6 +160,9 @@ type Settings struct {
 	ProwlarrURL            string        `json:"prowlarrUrl"`
 	ProwlarrAPIKey         string        `json:"-"`
 	ProwlarrSyncInterval   time.Duration `json:"prowlarrSyncInterval"`
+	AnnasArchiveEnabled    bool          `json:"annasArchiveEnabled"`
+	AnnasArchiveBaseURL    string        `json:"annasArchiveBaseUrl"`
+	AnnasArchiveAPIKey     string        `json:"-"`
 	StagingPollInterval    time.Duration `json:"stagingPollInterval"`
 	QualityProfileName     string        `json:"qualityProfileName"`
 	AllowedLanguages       []string      `json:"allowedLanguages"`
@@ -579,6 +588,9 @@ func materializeSettings(vals map[string]string) Settings {
 		ProwlarrURL:            strings.TrimRight(vals[KeyProwlarrURL], "/"),
 		ProwlarrAPIKey:         vals[KeyProwlarrAPIKey],
 		ProwlarrSyncInterval:   parseDurationOr(vals[KeyProwlarrSyncInterval], time.Hour),
+		AnnasArchiveEnabled:    parseBoolOr(vals[KeyAnnasArchiveEnabled], false),
+		AnnasArchiveBaseURL:    strings.TrimRight(orDefault(vals[KeyAnnasArchiveBaseURL], "https://annas-archive.org"), "/"),
+		AnnasArchiveAPIKey:     vals[KeyAnnasArchiveAPIKey],
 		StagingPollInterval:    parseDurationOr(vals[KeyStagingPollInterval], 5*time.Second),
 		BundleSeriesInLibrary:  parseBoolOr(vals[KeyBundleSeriesInLibrary], true),
 		DefaultSearchFormat:    vals[KeyDefaultSearchFormat],
