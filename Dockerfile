@@ -35,7 +35,7 @@ ARG BUILD_VERSION=${VERSION}
 RUN make build-backend
 
 # Stage 3: Runtime
-FROM debian:13.8-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747 AS runner
+FROM debian:13.8-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979 AS runner
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates tzdata ffmpeg curl calibre \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o 1000 -g 1000 /config /books
