@@ -24,6 +24,10 @@ func (s *Server) acquisitionProviders(ctx context.Context) (*indexers.Registry, 
 		client := indexers.NewProwlarrClient(cfg.Settings.ProwlarrURL, cfg.Settings.ProwlarrAPIKey, s.prowlarrHTTPClient)
 		providers = append(providers, indexers.NewProwlarrProvider(client))
 	}
+	if cfg.Settings.AnnasArchiveEnabled {
+		client := indexers.NewAnnasArchiveClient(cfg.Settings.AnnasArchiveBaseURL, cfg.Settings.AnnasArchiveAPIKey, s.annasArchiveHTTPClient)
+		providers = append(providers, indexers.NewAnnasArchiveProvider(client, cfg.Settings.CompletedDownloadRoot))
+	}
 	return indexers.NewRegistry(providers...), nil
 }
 

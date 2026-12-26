@@ -21,6 +21,7 @@ import {
   LogLevel,
   MetadataSettings,
   ProwlarrSettings,
+  AnnasArchiveSettings,
   QualityProfile,
   RequestType,
   SettingsOverridesMap,
@@ -45,6 +46,11 @@ export interface SettingsUpdatePayload {
     apiKey?: string;
     syncInterval?: string;
   };
+  annasArchive?: {
+    enabled?: boolean;
+    baseUrl?: string;
+    apiKey?: string;
+  };
   qualityProfile?: {
     name?: string;
     allowedLanguages?: string[];
@@ -64,6 +70,7 @@ interface SettingsViewProps {
   metadata?: MetadataSettings;
   librarySettings?: LibrarySettings;
   prowlarrSettings?: ProwlarrSettings;
+  annasArchiveSettings?: AnnasArchiveSettings;
   qualityProfile: QualityProfile;
   overrides?: SettingsOverridesMap;
   onSyncIndexers?: () => void | Promise<void>;
@@ -84,7 +91,14 @@ const DEFAULT_PROWLARR: ProwlarrSettings = {
   syncInterval: '1h0m0s',
 };
 
-type ApiKeySettingKey = 'prowlarr_api_key' | 'google_books_api_key' | 'hardcover_api_key';
+const DEFAULT_ANNAS_ARCHIVE: AnnasArchiveSettings = {
+  enabled: false,
+  baseUrl: 'https://annas-archive.org',
+  apiKey: '',
+  apiKeyConfigured: false,
+};
+
+type ApiKeySettingKey = 'prowlarr_api_key' | 'annas_archive_api_key' | 'google_books_api_key' | 'hardcover_api_key';
 type MetadataApiKey = 'google_books_api_key' | 'hardcover_api_key';
 
 const readMetadataKey = (meta: MetadataSettings | undefined, key: MetadataApiKey): string => {
@@ -99,6 +113,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   metadata: initialMetadata,
   librarySettings: initialLibrary = DEFAULT_LIBRARY,
   prowlarrSettings: initialProwlarr = DEFAULT_PROWLARR,
+  annasArchiveSettings: initialAnnasArchive = DEFAULT_ANNAS_ARCHIVE,
   qualityProfile: initialQuality,
   overrides = {},
   onSyncIndexers,
@@ -120,6 +135,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [prowlarrSettings, setProwlarrSettings] = useState<ProwlarrSettings>(initialProwlarr);
   const [prowlarrApiKey, setProwlarrApiKey] = useState(initialProwlarr.apiKey ?? '');
   const [baselineProwlarrApiKey, setBaselineProwlarrApiKey] = useState(initialProwlarr.apiKey ?? '');
+  const [annasArchiveSettings, setAnnasArchiveSettings] = useState<AnnasArchiveSettings>(initialAnnasArchive);
+  const [annasArchiveApiKey, setAnnasArchiveApiKey] = useState(initialAnnasArchive.apiKey ?? '');
+  const [baselineAnnasArchiveApiKey, setBaselineAnnasArchiveApiKey] = useState(initialAnnasArchive.apiKey ?? '');
   const [metadataKeys, setMetadataKeys] = useState<Record<MetadataApiKey, string>>(() => ({
     google_books_api_key: readMetadataKey(initialMetadata, 'google_books_api_key'),
     hardcover_api_key: readMetadataKey(initialMetadata, 'hardcover_api_key'),
@@ -130,6 +148,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }));
   const [visibleKeys, setVisibleKeys] = useState<Record<ApiKeySettingKey, boolean>>({
     prowlarr_api_key: false,
+    annas_archive_api_key: false,
     google_books_api_key: false,
     hardcover_api_key: false,
   });
@@ -357,6 +376,15 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     const prowlarrKeyChanged =
       !isOverridden('prowlarr_api_key') && trimmedProwlarrKey !== baselineProwlarrApiKey.trim();
 
+    const trimmedAnnasKey = annasArchiveApiKey.trim();
+    const annasKeyChanged =
+      !isOverridden('annas_archive_api_key') && trimmedAnnasKey !== baselineAnnasArchiveApiKey.trim();
+    const annasPayload = {
+      ...(!isOverridden('annas_archive_enabled') ? { enabled: annasArchiveSettings.enabled } : {}),
+      ...(!isOverridden('annas_archive_base_url') ? { baseUrl: annasArchiveSettings.baseUrl } : {}),
+      ...(annasKeyChanged ? { apiKey: trimmedAnnasKey } : {}),
+    };
+
     const payload: SettingsUpdatePayload = {
       ...(!isOverridden('log_level') && logLevel !== initialLogLevel ? { logLevel } : {}),
       ...(!searchFormatLocked && defaultSearchFormat !== initialDefaultSearchFormat ? { defaultSearchFormat } : {}),
@@ -382,6 +410,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ? { syncInterval: prowlarrSettings.syncInterval }
           : {}),
       },
+      ...(Object.keys(annasPayload).length > 0 ? { annasArchive: annasPayload } : {}),
       qualityProfile: {
         ...(!isOverridden('convert_ebooks') ? { convertEbooks: qualityProfile.convertEbooks } : {}),
         ...(!isOverridden('ebook_target_format') ? { ebookTargetFormat: qualityProfile.ebookTargetFormat } : {}),
@@ -409,6 +438,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         if (prowlarrKeyChanged) {
           setProwlarrApiKey(trimmedProwlarrKey);
           setBaselineProwlarrApiKey(trimmedProwlarrKey);
+        }
+        if (annasKeyChanged) {
+          setAnnasArchiveApiKey(trimmedAnnasKey);
+          setBaselineAnnasArchiveApiKey(trimmedAnnasKey);
         }
         const nextMeta = {
           google_books_api_key: !isOverridden('google_books_api_key')
@@ -440,6 +473,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           const nextProwlarr = saved.prowlarr.apiKey ?? '';
           setProwlarrApiKey(nextProwlarr);
           setBaselineProwlarrApiKey(nextProwlarr);
+        }
+        if (saved?.annasArchive) {
+          setAnnasArchiveSettings(saved.annasArchive);
+          const nextAnnas = saved.annasArchive.apiKey ?? '';
+          setAnnasArchiveApiKey(nextAnnas);
+          setBaselineAnnasArchiveApiKey(nextAnnas);
         }
         if (saved?.metadata) {
           const nextMeta = {
@@ -728,6 +767,84 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                   className={inputClass(isOverridden('prowlarr_sync_interval'))}
                 />
                 <OverrideNote settingKey="prowlarr_sync_interval" />
+              </div>
+            </div>
+          </div>
+
+          {/* Anna's Archive Integration Card */}
+          <div className="bg-zinc-900 border border-zinc-800 rounded-xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-zinc-100 flex items-center gap-2">
+                  <Globe className="w-4 h-4 text-emerald-400" />
+                  Anna&apos;s Archive
+                </h3>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Search and download books directly from Anna&apos;s Archive with optional fast-download API key
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <OverrideBadge settingKey="annas_archive_enabled" />
+                <label
+                  htmlFor="annas-archive-enabled"
+                  className={`flex items-center gap-2 text-xs text-zinc-200 font-medium ${
+                    isOverridden('annas_archive_enabled') ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+                  }`}
+                >
+                  <input
+                    id="annas-archive-enabled"
+                    type="checkbox"
+                    checked={annasArchiveSettings.enabled}
+                    disabled={isOverridden('annas_archive_enabled')}
+                    onChange={(e) =>
+                      setAnnasArchiveSettings((prev) => ({ ...prev, enabled: e.target.checked }))
+                    }
+                    className="rounded border-zinc-700 bg-zinc-950 text-emerald-500 focus:ring-emerald-500 disabled:opacity-60"
+                  />
+                  Enable
+                </label>
+              </div>
+            </div>
+            <OverrideNote settingKey="annas_archive_enabled" />
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs pt-2 border-t border-zinc-800/80">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="annas-archive-base-url" className="block text-zinc-400 font-medium">
+                    Anna&apos;s Archive Base URL
+                  </label>
+                  <OverrideBadge settingKey="annas_archive_base_url" />
+                </div>
+                <input
+                  id="annas-archive-base-url"
+                  type="url"
+                  placeholder="https://annas-archive.org"
+                  value={annasArchiveSettings.baseUrl}
+                  disabled={isOverridden('annas_archive_base_url')}
+                  onChange={(e) =>
+                    setAnnasArchiveSettings((prev) => ({ ...prev, baseUrl: e.target.value }))
+                  }
+                  className={inputClass(isOverridden('annas_archive_base_url'))}
+                />
+                <OverrideNote settingKey="annas_archive_base_url" />
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="annas-archive-api-key" className="block text-zinc-400 font-medium">
+                    Fast-Download API Key (Optional)
+                  </label>
+                  <OverrideBadge settingKey="annas_archive_api_key" />
+                </div>
+                {renderApiKeyInput({
+                  id: 'annas-archive-api-key',
+                  settingKey: 'annas_archive_api_key',
+                  label: "Anna's Archive API Key",
+                  value: annasArchiveApiKey,
+                  onChange: setAnnasArchiveApiKey,
+                  placeholder: 'Optional fast-download key',
+                })}
+                <OverrideNote settingKey="annas_archive_api_key" />
               </div>
             </div>
           </div>
