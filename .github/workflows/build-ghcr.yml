@@ -112,9 +112,9 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest,enable=${{ steps.release.outputs.tag != '' }}
-            type=semver,pattern={{version}},value=${{ steps.release.outputs.tag }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ steps.release.outputs.tag }}
-            type=semver,pattern={{major}},value=${{ steps.release.outputs.tag }}
+            type=semver,pattern=v{{version}},value=${{ steps.release.outputs.tag }}
+            type=semver,pattern=v{{major}}.{{minor}},value=${{ steps.release.outputs.tag }}
+            type=semver,pattern=v{{major}},value=${{ steps.release.outputs.tag }}
             type=ref,event=pr
             type=sha,format=short
             type=ref,event=branch
