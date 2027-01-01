@@ -98,7 +98,7 @@ func TestRegistry_PartialSearchFailureAndEmptyRegistry(t *testing.T) {
 func TestProwlarrProvider_ImplementsProvider(t *testing.T) {
 	mt := testutil.NewMockTransport()
 	mt.RegisterString("/api/v1/search?categories=7000&categories=7020&query=Dune&type=search", http.StatusOK,
-		`[{"guid":"g-1","indexerId":3,"title":"Dune EPUB","protocol":"torrent","size":500,"seeders":10,"verified":true,"categories":[{"id":7020,"name":"Books/EBook"}]}]`, nil)
+		`[{"guid":"g-1","indexerId":3,"indexer":"MyAnonamouse","title":"Dune EPUB","protocol":"torrent","size":500,"seeders":10,"verified":true,"categories":[{"id":7020,"name":"Books/EBook"}]}]`, nil)
 	mt.RegisterString("/api/v1/search", http.StatusOK, `{}`, nil)
 
 	client := indexers.NewProwlarrClient("https://prowlarr.test", "secret", mt.Client())
@@ -111,7 +111,7 @@ func TestProwlarrProvider_ImplementsProvider(t *testing.T) {
 	if len(releases) != 1 {
 		t.Fatalf("got %d releases, want 1", len(releases))
 	}
-	if releases[0].Provider != "prowlarr" || releases[0].Key() != "3:g-1" || releases[0].DownloadTaskID() != "g-1" {
+	if releases[0].Provider != "prowlarr" || releases[0].Source != "prowlarr-MyAnonamouse" || releases[0].Key() != "3:g-1" || releases[0].DownloadTaskID() != "g-1" {
 		t.Fatalf("unexpected release: %+v", releases[0])
 	}
 	if err := provider.Grab(context.Background(), releases[0]); err != nil {
