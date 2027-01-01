@@ -39,13 +39,28 @@ async function findOrCreateRequest(book: RequestBook, format: Format): Promise<A
 
 type Candidate = {
   key: string;
-  release: { title: string; size: number; seeders: number };
+  release: {
+    provider?: string;
+    source?: string;
+    protocol?: string;
+    title: string;
+    size: number;
+    seeders: number;
+  };
   format: string;
   score: number;
   penalty: number;
   breakdown: Record<string, number>;
   status?: string;
 };
+
+const formatSource = (release: Candidate['release']) =>
+  release.source ||
+  (release.provider === 'annas_archive' ? "Anna's Archive" : release.provider) ||
+  '—';
+
+const isTorrent = (release: Candidate['release']) =>
+  release.protocol?.trim().toLowerCase() === 'torrent';
 
 const activeDownloadLabels: Record<string, string> = {
   dispatching: 'Starting…',
@@ -244,6 +259,7 @@ function CandidateList({ format, resolveRequest }: {
             <tr>
               {[
                 'Release',
+                'Source',
                 'Format',
                 'Size',
                 'Seeders',
@@ -268,11 +284,14 @@ function CandidateList({ format, resolveRequest }: {
               return (
                 <tr key={c.key} className="border-t border-zinc-800 hover:bg-zinc-800/50">
                   <td className="min-w-48 p-2 font-medium wrap-anywhere">{c.release.title}</td>
+                  <td className="whitespace-nowrap p-2 text-zinc-300">{formatSource(c.release)}</td>
                   <td className="p-2">{c.format || 'Unknown'}</td>
                   <td className="whitespace-nowrap p-2 tabular-nums">
                     {(c.release.size / 1048576).toFixed(1)} MB
                   </td>
-                  <td className="p-2 tabular-nums">{c.release.seeders || 0}</td>
+                  <td className="p-2 tabular-nums">
+                    {isTorrent(c.release) ? c.release.seeders || 0 : '—'}
+                  </td>
                   <td className="p-2">
                     {[
                       Object.entries(c.breakdown)

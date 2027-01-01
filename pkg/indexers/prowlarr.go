@@ -315,6 +315,7 @@ type ProwlarrRelease struct {
 	Verified   bool               `json:"verified"`
 	GUID       string             `json:"guid"`
 	IndexerID  int                `json:"indexerId"`
+	Indexer    string             `json:"indexer,omitempty"`
 	Title      string             `json:"title"`
 	Protocol   string             `json:"protocol"`
 	Size       int64              `json:"size"`
@@ -434,8 +435,13 @@ func (p *ProwlarrProvider) Search(ctx context.Context, req SearchRequest) ([]Rel
 			continue
 		}
 		raw, _ := json.Marshal(r)
+		source := p.Name()
+		if indexer := strings.TrimSpace(r.Indexer); indexer != "" {
+			source = p.Name() + "-" + indexer
+		}
 		out = append(out, Release{
 			Provider:   p.Name(),
+			Source:     source,
 			ID:         fmt.Sprintf("%d:%s", r.IndexerID, r.GUID),
 			TaskID:     r.GUID,
 			Title:      r.Title,

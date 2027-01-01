@@ -24,6 +24,7 @@ type SearchRequest struct {
 // Release is a provider-agnostic candidate release returned by an acquisition Provider.
 type Release struct {
 	Provider   string          `json:"provider"`
+	Source     string          `json:"source,omitempty"`
 	ID         string          `json:"id"`
 	TaskID     string          `json:"taskId,omitempty"`
 	Title      string          `json:"title"`

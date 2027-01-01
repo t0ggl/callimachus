@@ -247,6 +247,9 @@ func TestAnnasArchive_ProviderSearchAndGrab(t *testing.T) {
 	if !releases[0].Valid() {
 		t.Fatalf("expected valid release, got %+v", releases[0])
 	}
+	if releases[0].Source != "Anna's Archive" {
+		t.Errorf("expected source %q, got %q", "Anna's Archive", releases[0].Source)
+	}
 	if err := provider.Grab(context.Background(), releases[0]); err != nil {
 		t.Fatalf("Provider.Grab failed: %v", err)
 	}

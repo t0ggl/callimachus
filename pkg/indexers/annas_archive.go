@@ -442,6 +442,7 @@ func (p *AnnasArchiveProvider) Search(ctx context.Context, req SearchRequest) ([
 		displayTitle := formatReleaseDisplayTitle(item)
 		out = append(out, Release{
 			Provider:   p.Name(),
+			Source:     "Anna's Archive",
 			ID:         strings.ToLower(item.MD5),
 			TaskID:     strings.ToLower(item.MD5),
 			Title:      displayTitle,

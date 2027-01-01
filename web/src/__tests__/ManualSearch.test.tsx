@@ -5,7 +5,14 @@ import { ManualSearch } from '../components/ManualSearch';
 afterEach(() => vi.unstubAllGlobals());
 const candidate = {
     key: '1:g',
-    release: { title: 'Dune EPUB', size: 1048576, seeders: 60 },
+    release: {
+      provider: 'prowlarr',
+      source: 'prowlarr-MyAnonamouse',
+      protocol: 'torrent',
+      title: 'Dune EPUB',
+      size: 1048576,
+      seeders: 60,
+    },
     format: 'epub',
     score: -50,
     penalty: -100,
@@ -20,6 +27,8 @@ it('shows cached score breakdown, refreshes, and manually retries a penalized re
   const close = vi.fn();
   render(<ManualSearch requestId="7" onClose={close} />);
   expect(await screen.findByText('Dune EPUB')).toBeInTheDocument();
+  expect(screen.getByText('prowlarr-MyAnonamouse')).toBeInTheDocument();
+  expect(screen.getByText('60')).toBeInTheDocument();
   expect(screen.getByText(/failure: -100/)).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(fetcher).toHaveBeenCalledWith(
@@ -202,4 +211,70 @@ it('shows Downloading state when opening Download Options with an active downloa
   expect(screen.getByRole('status')).toHaveTextContent(
     'A download is currently active for this book.',
   );
+});
+
+it('shows source and displays a dash for seeders on non-torrent downloads', async () => {
+  const annas = {
+    key: 'md5:abc',
+    release: {
+      provider: 'annas_archive',
+      source: "Anna's Archive",
+      protocol: 'http',
+      title: 'Dune Direct EPUB',
+      size: 1048576,
+      seeders: 0,
+    },
+    format: 'epub',
+    score: 45,
+    penalty: 0,
+    breakdown: { format: 30, verified: 15 },
+  };
+  const usenet = {
+    key: '2:nzb',
+    release: {
+      provider: 'prowlarr',
+      source: 'prowlarr-NZBGeek',
+      protocol: 'usenet',
+      title: 'Dune Usenet EPUB',
+      size: 2097152,
+      seeders: 0,
+    },
+    format: 'epub',
+    score: 50,
+    penalty: 0,
+    breakdown: { format: 30, usenet: 20 },
+  };
+  const zeroSeedTorrent = {
+    key: '3:tor',
+    release: {
+      provider: 'prowlarr',
+      source: 'prowlarr-Books',
+      protocol: 'torrent',
+      title: 'Dune Torrent EPUB',
+      size: 1048576,
+      seeders: 0,
+    },
+    format: 'epub',
+    score: 30,
+    penalty: 0,
+    breakdown: { format: 30 },
+  };
+
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue(Response.json([annas, usenet, zeroSeedTorrent])),
+  );
+
+  render(<ManualSearch requestId="10" onClose={vi.fn()} />);
+  expect(await screen.findByText('Dune Direct EPUB')).toBeInTheDocument();
+  expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument();
+  expect(screen.getByText("Anna's Archive")).toBeInTheDocument();
+  expect(screen.getByText('prowlarr-NZBGeek')).toBeInTheDocument();
+  expect(screen.getByText('prowlarr-Books')).toBeInTheDocument();
+
+  const rows = screen.getAllByRole('row').slice(1);
+  expect(rows[0]).toHaveTextContent('—');
+  expect(rows[1]).toHaveTextContent('—');
+  expect(rows[2]).toHaveTextContent('0');
+  expect(rows[2].querySelectorAll('td')[4]).toHaveTextContent(/^0$/);
 });
