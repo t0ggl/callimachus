@@ -84,8 +84,17 @@ describe('SettingsView Environment Overrides', () => {
     expect(screen.queryByTestId('tab-settings-auth')).not.toBeInTheDocument();
     expect(screen.queryByText(/Authentication & OIDC/i)).not.toBeInTheDocument();
 
-    // Summary badge reflects active overrides
-    expect(screen.getByTestId('env-override-summary')).toHaveTextContent('5 env overrides active');
+    // Summary badge reflects active overrides and lists them in its hover tooltip
+    const summaryBadge = screen.getByTestId('env-override-summary');
+    expect(summaryBadge).toHaveTextContent('5 env overrides active');
+    expect(summaryBadge).toHaveAttribute('aria-describedby', 'env-override-tooltip');
+    const tooltip = screen.getByTestId('env-override-tooltip');
+    expect(tooltip).toHaveAttribute('role', 'tooltip');
+    expect(tooltip).toHaveTextContent('CALLIMACHUS_PROWLARR_URL');
+    expect(tooltip).toHaveTextContent('CALLIMACHUS_LIBRARY_ROOT');
+    expect(tooltip).toHaveTextContent('CALLIMACHUS_MAX_AUDIOBOOK_SIZE_MB');
+    expect(tooltip).toHaveTextContent('CALLIMACHUS_MAX_EBOOK_SIZE_MB');
+    expect(tooltip).toHaveTextContent('CALLIMACHUS_ALLOWED_FORMATS');
 
     // Tab 1: Prowlarr URL is disabled with exact note, Prowlarr Sync Interval remains editable
     const prowlarrUrlInput = screen.getByLabelText('Prowlarr URL') as HTMLInputElement;

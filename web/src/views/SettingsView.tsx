@@ -254,7 +254,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     }));
   };
 
-  const overriddenCount = Object.values(overrides).filter((o) => o?.isOverridden).length;
+  const overriddenEnvVars = Object.entries(overrides)
+    .filter(([, info]) => info?.isOverridden)
+    .map(([key, info]) => info.overriddenBy || info.envVar || key)
+    .sort();
+  const overriddenCount = overriddenEnvVars.length;
 
   const OverrideNote: React.FC<{ settingKey: string }> = ({ settingKey }) => {
     const info = overrides[settingKey];
@@ -566,13 +570,32 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
         <div className="flex items-center gap-3">
           {overriddenCount > 0 && (
-            <span
-              data-testid="env-override-summary"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-950/50 border border-amber-800/60 text-xs text-amber-300"
-            >
-              <Lock className="w-3.5 h-3.5 text-amber-400" />
-              {overriddenCount} env {overriddenCount === 1 ? 'override' : 'overrides'} active
-            </span>
+            <div className="relative group inline-flex">
+              <span
+                data-testid="env-override-summary"
+                tabIndex={0}
+                aria-describedby="env-override-tooltip"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-950/50 border border-amber-800/60 text-xs text-amber-300 cursor-default focus:outline-hidden focus:ring-2 focus:ring-amber-500/50"
+              >
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
+                {overriddenCount} env {overriddenCount === 1 ? 'override' : 'overrides'} active
+              </span>
+              <div
+                id="env-override-tooltip"
+                role="tooltip"
+                data-testid="env-override-tooltip"
+                className="pointer-events-none absolute right-0 top-full mt-1.5 z-50 w-max max-w-xs rounded-md border border-zinc-700 bg-zinc-900 px-3 py-2 text-[11px] text-zinc-200 shadow-lg opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-opacity"
+              >
+                <p className="font-medium text-amber-300 mb-1">
+                  Active environment {overriddenCount === 1 ? 'override' : 'overrides'}:
+                </p>
+                <ul className="space-y-0.5 font-mono text-[10px] text-zinc-300">
+                  {overriddenEnvVars.map((envVar) => (
+                    <li key={envVar}>{envVar}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
           )}
           <button
             type="button"
